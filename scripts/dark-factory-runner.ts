@@ -89,7 +89,10 @@ import {
   createCircuitBreaker,
   type TripEvent,
 } from "../agent/lib/dark-factory/circuit-breaker";
-import { createSandboxProvider } from "../agent/lib/dark-factory/sandbox-provider";
+import {
+  createSandboxProvider,
+  resolveSandboxDriverName,
+} from "../agent/lib/dark-factory/sandbox-provider";
 import { reapSandboxesByRun } from "../agent/lib/dark-factory/sandbox-reaper";
 import type { SandboxProvider } from "../agent/lib/dark-factory/sandbox";
 import {
@@ -665,9 +668,10 @@ async function main(): Promise<void> {
   // #354 — the vault path runs git INSIDE the sandbox, where the egress sidecar injects the push
   // credential. That forces the git flow into the coding phase, because runCodingPhase disposes the
   // sandbox in a `finally`; the phase therefore needs the provider, not just its tools.
-  const vaultPath =
-    (process.env.DF_SANDBOX_VAULT_ENABLED ?? "").trim() !== "" &&
-    (process.env.DF_SANDBOX_DRIVER ?? "").trim() === "opensandbox";
+  // #803: only the VAULT FLAG decides this now. The driver requirement it used to duplicate is enforced
+  // where it belongs - `createSandboxProvider` refuses when the vault is requested on a non-opensandbox
+  // driver - so this site can no longer disagree with the resolver about which driver is in play.
+  const vaultPath = (process.env.DF_SANDBOX_VAULT_ENABLED ?? "").trim() !== "";
 
   // A path INSIDE the container: process.cwd() is a HOST path, so the vault path roots both the loop
   // and the git flow at the same container directory the driver uses.
@@ -1186,8 +1190,10 @@ async function main(): Promise<void> {
 
   // #281 (R2b/B4): reap orphaned sandboxes from a prior run with the same id before this one starts.
   // The primary release is runCodingPhase's dispose(); this reclaims a sandbox a client-timeout
-  // create-leak left behind. Only runs for the opensandbox driver, and never aborts the run on failure.
-  if ((process.env.DF_SANDBOX_DRIVER ?? "").trim() === "opensandbox") {
+  // create-leak left behind. Only runs for the RESOLVED opensandbox driver (#803: comparing the raw env
+  // string skipped the reaping exactly when it was most needed, since an unset driver resolves to
+  // opensandbox), and never aborts the run on failure.
+  if (resolveSandboxDriverName() === "opensandbox") {
     try {
       const reaped = await reapSandboxesByRun({ runId });
       if (reaped.length)
