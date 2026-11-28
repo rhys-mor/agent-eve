@@ -89,7 +89,7 @@ Every task commits its failing test before the code.
 7. **Docs:** `docs/pages/dark-factory-local-runs.md` states which configuration isolates a run, which does
    not, and every environment variable that selects each path — including that a local harness needs
    `DF_SANDBOX_USE_SERVER_PROXY`.
-8. **ADR** recording the decision (numbering is a trap — see Risks).
+8. **ADR 0100** recording the decision, plus its index row.
 
 ## What this does not change
 
@@ -107,13 +107,13 @@ Local run proof re-run on the real sandbox stack, as R1's was.
 
 ## Risks
 
-| risk                                                                                                                                                              | mitigation                                                                                                                                                |
-|:------------------------------------------------------------------------------------------------------------------------------------------------------------------|:----------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **ADR numbers must be CONTIGUOUS** — `adr-integrity.test.ts:51` asserts "uniquely and without gaps". Main's highest is 0098 and the open PR #804 carries **0099** | take **0099** on this branch (the next free number on this base); if #804 merges first, renumber to **0100** at rebase. The guard fails loudly either way |
-| a local run now REQUIRES a reachable sandbox, and a local harness needs `DF_SANDBOX_USE_SERVER_PROXY=1` (#354)                                                    | the explicit `DF_SANDBOX_DRIVER=local` opt-out is retained, the refusal names the fix, and the docs state the prerequisite                                |
-| the vault path's behaviour changes by accident                                                                                                                    | `vaultPath` keeps its meaning; only the workspace choice moves off it. A test asserts the vault path still wires `gitPushCredential`                      |
-| fix-cycle passes share the seam and could diverge                                                                                                                 | their `workspaceDir()` already resolves `sandboxWorkspace`; assert it in the same task rather than assuming it                                            |
-| a refusal-only test passes on a dead implementation                                                                                                               | every refusal case is paired with a CONTROL that must proceed (see task 2)                                                                                |
+| risk                                                                                                           | mitigation                                                                                                                                                                                   |
+|:---------------------------------------------------------------------------------------------------------------|:---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **ADR numbers must be CONTIGUOUS** — `adr-integrity.test.ts:51` asserts "uniquely and without gaps"            | #804 merged first, so main carries 0099 and this branch's ADR is **0100**: `docs/adr/0100-isolation-is-decided-by-the-resolved-provider.md`. The guard fails loudly on a gap or a duplicate. |
+| a local run now REQUIRES a reachable sandbox, and a local harness needs `DF_SANDBOX_USE_SERVER_PROXY=1` (#354) | the explicit `DF_SANDBOX_DRIVER=local` opt-out is retained, the refusal names the fix, and the docs state the prerequisite                                                                   |
+| the vault path's behaviour changes by accident                                                                 | `vaultPath` keeps its meaning; only the workspace choice moves off it. A test asserts the vault path still wires `gitPushCredential`                                                         |
+| fix-cycle passes share the seam and could diverge                                                              | their `workspaceDir()` already resolves `sandboxWorkspace`; assert it in the same task rather than assuming it                                                                               |
+| a refusal-only test passes on a dead implementation                                                            | every refusal case is paired with a CONTROL that must proceed (see task 2)                                                                                                                   |
 
 ## How each acceptance criterion is proven
 
