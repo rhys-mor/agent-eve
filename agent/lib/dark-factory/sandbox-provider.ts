@@ -34,6 +34,22 @@ export const SUPPORTED_SANDBOX_DRIVERS = [
   "opensandbox",
 ] as const;
 
+/**
+ * The driver NAME an environment resolves to, before any provider is constructed.
+ *
+ * Exported because more than one caller has to answer the same question the resolver answers, and NONE of
+ * them may restate the default: an unset `DF_SANDBOX_DRIVER` resolves to `opensandbox` (#620), so a raw
+ * env comparison silently skips the guard it was written to apply. That is #803: the orphan-reaper gate
+ * and the local-run preflight both skipped their checks for a run that never named a driver.
+ */
+export function resolveSandboxDriverName(env: SandboxEnv = {
+  DF_SANDBOX_DRIVER: process.env.DF_SANDBOX_DRIVER,
+  DF_SANDBOX_VAULT_ENABLED: process.env.DF_SANDBOX_VAULT_ENABLED,
+}): string {
+  const requested = (env.DF_SANDBOX_DRIVER ?? "").trim();
+  return requested === "" ? "opensandbox" : requested;
+}
+
 export class SandboxConfigError extends Error {
   constructor(message: string) {
     super(message);
@@ -64,14 +80,14 @@ export function createSandboxProvider(
   } = {},
   runId?: string | undefined,
 ): SandboxProvider {
-  let requested = (env.DF_SANDBOX_DRIVER ?? "").trim();
+  // #383 / #620 — ISOLATE BY DEFAULT, and the default itself lives in exactly ONE place now
+  // (`resolveSandboxDriverName`), because the preflight and the reaper ask the same question and must
+  // not restate it - a raw env comparison skips the guard it was written to apply (#803). The host tree
+  // still requires an explicit `=local` opt-out (honoured below); an unknown value still refuses.
+  // Fail-closed happens downstream: opensandbox creation is lazy and refuses when no sandbox is
+  // reachable, so an operator is never silently placed on the host.
+  const requested = resolveSandboxDriverName(env);
   const vaultRequested = (env.DF_SANDBOX_VAULT_ENABLED ?? "").trim().length > 0;
-
-  // #383 / #620 — ISOLATE BY DEFAULT. An unset/blank driver reaches a sandbox (opensandbox) instead
-  // of refusing. The host tree still requires an explicit `=local` opt-out (honoured below); an
-  // unknown value still refuses. Fail-closed happens downstream: opensandbox creation is lazy and
-  // refuses when no sandbox is reachable, so an operator is never silently placed on the host.
-  if (requested === "") requested = "opensandbox";
 
   // #282 (R3) — FAIL-CLOSED: vault-backed wiring needs a vault-capable backend. Asking for the gate
   // while the resolved driver cannot honour it REFUSES before any selection, rather than silently

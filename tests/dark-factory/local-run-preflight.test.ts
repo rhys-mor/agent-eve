@@ -186,6 +186,23 @@ describe("#404 R1 - the preflight reports every problem at once", () => {
     expect(codes(stub.problems)).not.toContain("sandbox-unreachable");
   });
 
+  it("#803 - checks the seam when NO driver is named, because unset resolves to opensandbox", async () => {
+    // The preflight compared the raw env string, so a run that never named a driver skipped every sandbox
+    // check - and then went on to create an opensandbox sandbox anyway. The seam is decided by the
+    // RESOLVED driver now, which is the same question the provider answers.
+    const missing = await preflightLocalRun({
+      env: completeEnv({ DF_SANDBOX_DRIVER: undefined, DF_SANDBOX_ENDPOINT: "" }),
+      ...TARGET,
+      probes: HEALTHY,
+    });
+    expect(codes(missing.problems)).toContain("sandbox-not-configured");
+
+    // CONTROL: a complete environment reports no sandbox problem, so the case above is not passing
+    // merely because this preflight reports sandbox problems for everything.
+    const complete = await preflightLocalRun({ env: completeEnv(), ...TARGET, probes: HEALTHY });
+    expect(codes(complete.problems)).not.toContain("sandbox-not-configured");
+  });
+
   it("reports the opensandbox image as missing when the driver is opensandbox", async () => {
     const result = await preflightLocalRun({
       env: completeEnv({ DF_SANDBOX_IMAGE: "" }),

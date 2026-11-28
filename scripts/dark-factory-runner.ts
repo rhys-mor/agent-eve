@@ -89,7 +89,10 @@ import {
   createCircuitBreaker,
   type TripEvent,
 } from "../agent/lib/dark-factory/circuit-breaker";
-import { createSandboxProvider } from "../agent/lib/dark-factory/sandbox-provider";
+import {
+  createSandboxProvider,
+  resolveSandboxDriverName,
+} from "../agent/lib/dark-factory/sandbox-provider";
 import { reapSandboxesByRun } from "../agent/lib/dark-factory/sandbox-reaper";
 import type { SandboxProvider } from "../agent/lib/dark-factory/sandbox";
 import {
@@ -665,9 +668,10 @@ async function main(): Promise<void> {
   // #354 — the vault path runs git INSIDE the sandbox, where the egress sidecar injects the push
   // credential. That forces the git flow into the coding phase, because runCodingPhase disposes the
   // sandbox in a `finally`; the phase therefore needs the provider, not just its tools.
-  const vaultPath =
-    (process.env.DF_SANDBOX_VAULT_ENABLED ?? "").trim() !== "" &&
-    (process.env.DF_SANDBOX_DRIVER ?? "").trim() === "opensandbox";
+  // #803: only the VAULT FLAG decides this now. The driver requirement it used to duplicate is enforced
+  // where it belongs - `createSandboxProvider` refuses when the vault is requested on a non-opensandbox
+  // driver - so this site can no longer disagree with the resolver about which driver is in play.
+  const vaultPath = (process.env.DF_SANDBOX_VAULT_ENABLED ?? "").trim() !== "";
 
   // A path INSIDE the container: process.cwd() is a HOST path, so the vault path roots both the loop
   // and the git flow at the same container directory the driver uses.
@@ -1186,8 +1190,10 @@ async function main(): Promise<void> {
 
   // #281 (R2b/B4): reap orphaned sandboxes from a prior run with the same id before this one starts.
   // The primary release is runCodingPhase's dispose(); this reclaims a sandbox a client-timeout
-  // create-leak left behind. Only runs for the opensandbox driver, and never aborts the run on failure.
-  if ((process.env.DF_SANDBOX_DRIVER ?? "").trim() === "opensandbox") {
+  // create-leak left behind. Only runs for the RESOLVED opensandbox driver (#803: comparing the raw env
+  // string skipped the reaping exactly when it was most needed, since an unset driver resolves to
+  // opensandbox), and never aborts the run on failure.
+  if (resolveSandboxDriverName() === "opensandbox") {
     try {
       const reaped = await reapSandboxesByRun({ runId });
       if (reaped.length)
@@ -1329,22 +1335,39 @@ async function main(): Promise<void> {
   // and the pull request body can link to it.
   let planArtifactPath: string | undefined;
   try {
+    // #803: the provider is resolved into a variable FIRST, because the workspace it is handed must be
+    // decided by what the provider actually IS - not by the vault flag, which is only about credential
+    // wiring. `codingWorkspace.refusal` is the fail-closed path: refuse, never the host tree.
+    const codingProvider = createSandboxProvider(
+      undefined,
+      vaultPath
+        ? {
+            gitPushCredential: {
+              host: gitHost,
+              // Narrow on purpose: this repo's push endpoint only.
+              path: `/${repoOwner}/${repoName}.git*`,
+              token,
+            },
+          }
+        : undefined,
+      runId,
+    );
+    const codingWorkspace = decideCodingWorkspace({
+      isolated: codingProvider.isolated,
+      driver: codingProvider.driver,
+      sandboxWorkspace,
+      hostWorkspace: process.cwd(),
+      // `runGit` is what puts the repository INSIDE the sandbox (#354: vault path only), and it is the
+      // only preparation the phase does - so an isolated provider without it has no checkout to edit.
+      canPrepareCheckout: typeof codingProvider.runGit === "function",
+    });
+    if (codingWorkspace.refusal !== undefined) {
+      throw new Error(codingWorkspace.refusal);
+    }
+
     loopResult = await runCodingPhase(
-      createSandboxProvider(
-        undefined,
-        vaultPath
-          ? {
-              gitPushCredential: {
-                host: gitHost,
-                // Narrow on purpose: this repo's push endpoint only.
-                path: `/${repoOwner}/${repoName}.git*`,
-                token,
-              },
-            }
-          : undefined,
-        runId,
-      ),
-      vaultPath ? sandboxWorkspace : process.cwd(),
+      codingProvider,
+      codingWorkspace.workspace,
       async (workspaceTools, sandboxProvider) => {
         // BEFORE the loop writes anything: `git clone` refuses a non-empty target directory.
         if (sandboxProvider.runGit) {
@@ -2448,6 +2471,61 @@ export function buildFixCycleAdapter(deps: FixCycleAdapterDeps): AttemptFixes {
       await workspace.provider.dispose?.();
     },
   });
+}
+
+/**
+ * #803 — where the Developer Agent's code executes, decided by the RESOLVED provider.
+ *
+ * A raw `process.env` comparison cannot answer this: an unset `DF_SANDBOX_DRIVER` resolves to
+ * `opensandbox`, so a run that never mentions a driver is isolated by default (#620). The provider is
+ * the only thing that knows, which is why the same question is already asked that way in
+ * `amm-scan-runner.ts` ("refuse, never the host").
+ */
+export function decideCodingWorkspace(input: {
+  isolated: boolean;
+  driver: string;
+  sandboxWorkspace: string;
+  hostWorkspace: string;
+  /**
+   * Whether the provider can put a checkout INSIDE the sandbox. The vault path is what gives it `runGit`,
+   * and the runner prepares the repository only when that is present.
+   */
+  canPrepareCheckout: boolean;
+}): { workspace: string; refusal?: string } {
+  if (input.isolated) {
+    // Measured end to end on the live harness (WebFeedPOC#282): the repository reaches the sandbox only
+    // because the vault path supplies `runGit`. Isolated WITHOUT it is not a run that works in isolation -
+    // it is a run that edits an empty `/workspace` - so it refuses instead, which is also the combination
+    // an unconfigured local run now lands in.
+    if (!input.canPrepareCheckout) {
+      return {
+        workspace: input.sandboxWorkspace,
+        refusal:
+          `the resolved provider '${input.driver}' is isolated but cannot prepare a checkout inside the ` +
+          `sandbox, so the Developer Agent would edit an empty workspace. Set DF_SANDBOX_VAULT_ENABLED ` +
+          `(with DF_SANDBOX_EGRESS_GIT_HOST) so the repository is cloned in, or name ` +
+          `DF_SANDBOX_DRIVER=local to work on this filesystem explicitly.`,
+      };
+    }
+    return { workspace: input.sandboxWorkspace };
+  }
+
+  // `local` and `dry-run` are the explicit, NAMED opt-outs: the operator asked for this filesystem by
+  // name, so the host tree is the answer they asked for. Every other non-isolated shape refuses -
+  // "refuse, never the host" is the posture `amm-scan-runner.ts` already takes for the same question.
+  if (input.driver === "local" || input.driver === "dry-run") {
+    return { workspace: input.hostWorkspace };
+  }
+
+  return {
+    // The SANDBOX path even here, deliberately: a caller that ignored the refusal must not be left
+    // aimed at the host tree, which is the whole defect this decision exists to remove.
+    workspace: input.sandboxWorkspace,
+    refusal:
+      `the resolved sandbox driver '${input.driver}' is not isolated, so the Developer Agent's code ` +
+      `cannot execute there. Set DF_SANDBOX_DRIVER=opensandbox with DF_SANDBOX_ENDPOINT so the run ` +
+      `executes in a sandbox, or name DF_SANDBOX_DRIVER=local to accept the host tree explicitly.`,
+  };
 }
 
 export async function runCodingPhase<T>(

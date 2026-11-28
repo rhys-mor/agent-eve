@@ -87,17 +87,17 @@ A resume reads the approved plan back off the ticket rather than asking the arch
 
 The runner fails closed on any of these. The launcher names them **all at once** before running anything:
 
-| Prerequisite                                           | Variable                                   | A missing one produces                           |
-|--------------------------------------------------------|--------------------------------------------|--------------------------------------------------|
-| GitHub token (clone + push)                            | `GITHUB_TOKEN`                             | `missing-github-token`                           |
-| Provider key (runtime, never `.env.local`)             | `OPENROUTER_API_KEY`                       | `missing-provider-key`                           |
-| Target on the allow-list                               | `DF_WORKER_ALLOWED_REPOS`                  | `repo-not-allowed`                               |
-| Run-history store configured                           | `DF_RUN_HISTORY_DRIVER` / `…_DATABASE_URL` | `run-history-not-configured`                     |
-| Control store configured                               | `DF_CONTROL_DRIVER` / `…_DATABASE_URL`     | `control-store-not-configured`                   |
-| Store reached                                          | (TCP probe)                                | `store-unreachable`                              |
-| Store is local, unless opted in                        | (host of the URL)                          | `remote-store-refused`                           |
-| Sandbox seam up (when `DF_SANDBOX_DRIVER=opensandbox`) | `DF_SANDBOX_ENDPOINT` / `DF_SANDBOX_IMAGE` | `sandbox-not-configured` / `sandbox-unreachable` |
-| No other run holds the issue's claim                   | (run-history)                              | `claim-held` *(R2 names the fix)*                |
+| Prerequisite                                        | Variable                                   | A missing one produces                           |
+|-----------------------------------------------------|--------------------------------------------|--------------------------------------------------|
+| GitHub token (clone + push)                         | `GITHUB_TOKEN`                             | `missing-github-token`                           |
+| Provider key (runtime, never `.env.local`)          | `OPENROUTER_API_KEY`                       | `missing-provider-key`                           |
+| Target on the allow-list                            | `DF_WORKER_ALLOWED_REPOS`                  | `repo-not-allowed`                               |
+| Run-history store configured                        | `DF_RUN_HISTORY_DRIVER` / `…_DATABASE_URL` | `run-history-not-configured`                     |
+| Control store configured                            | `DF_CONTROL_DRIVER` / `…_DATABASE_URL`     | `control-store-not-configured`                   |
+| Store reached                                       | (TCP probe)                                | `store-unreachable`                              |
+| Store is local, unless opted in                     | (host of the URL)                          | `remote-store-refused`                           |
+| Sandbox seam up (when the RESOLVED driver needs it) | `DF_SANDBOX_ENDPOINT` / `DF_SANDBOX_IMAGE` | `sandbox-not-configured` / `sandbox-unreachable` |
+| No other run holds the issue's claim                | (run-history)                              | `claim-held` *(R2 names the fix)*                |
 
 ### Store + sandbox checklist (the part that was discovered by refusal)
 
@@ -121,6 +121,39 @@ export DF_SANDBOX_ENDPOINT="http://127.0.0.1:18082"
 export DF_SANDBOX_PROTOCOL=http
 export DF_SANDBOX_IMAGE="df-sandbox-webfeedpoc:4"
 ```
+
+#### Which configuration isolates a run (#803)
+
+Where the Developer Agent's code executes is decided by the **resolved** driver, not by the string you
+typed, because an unset `DF_SANDBOX_DRIVER` resolves to `opensandbox`:
+
+| what you set                        | where the Developer Agent's code runs                |
+|:------------------------------------|:-----------------------------------------------------|
+| nothing (`DF_SANDBOX_DRIVER` unset) | **in the sandbox** - unset resolves to `opensandbox` |
+| `DF_SANDBOX_DRIVER=opensandbox`     | **in the sandbox**                                   |
+| `DF_SANDBOX_DRIVER=local`           | on **this filesystem**, because you named it         |
+| `DF_SANDBOX_DRIVER=dry-run`         | on **this filesystem**, because you named it         |
+| anything else                       | **refused**, naming the variables to set             |
+
+An isolated run therefore needs a reachable sandbox: `DF_SANDBOX_ENDPOINT` (with its scheme, e.g.
+`http://127.0.0.1:18082`) and `DF_SANDBOX_IMAGE`, plus - on a local K8s harness - **`DF_SANDBOX_USE_SERVER_PROXY=1`**.
+Without that last one the cluster's pod IP is unreachable from the host and every sandbox create fails
+readiness with `health check timed out after 30s ... useServerProxy=false` (#354). `npm run df:local-run`
+refuses up front with the variable to set, rather than failing deep inside the run.
+
+**Isolation also needs the VAULT path, because that is what puts the repository INSIDE the sandbox.** Set
+`DF_SANDBOX_VAULT_ENABLED=1` and `DF_SANDBOX_EGRESS_GIT_HOST=github.com`:
+
+- the vault flag gives the sandbox its own `git clone` and a push credential the egress sidecar injects, so
+  the coding loop works on the real checkout rather than an empty directory;
+- the git host must be named because sandbox egress is **deny by default**; without it the run aborts after
+  the plan with `binding "git-push" host "github.com" is not allowed by egress policy`.
+
+An isolated run WITHOUT the vault flag is **refused** rather than started, because nothing would have put a
+checkout there - the alternative is coding silently in an empty workspace.
+
+Only the **coding** phase needs the sandbox. A run that parks awaiting plan approval has not created one
+yet, which is why a plan-only run costs nothing here.
 
 ### The sandbox lifecycle commands (#553)
 

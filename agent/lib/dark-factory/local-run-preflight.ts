@@ -1,3 +1,4 @@
+import { resolveSandboxDriverName } from "./sandbox-provider";
 import { resolveWorkerAllowedRepos } from "./credentials";
 
 /**
@@ -255,8 +256,10 @@ export async function preflightLocalRun(input: PreflightInput): Promise<Prefligh
     }
   }
 
-  // 6. The sandbox seam — only when a sandbox driver actually needs it.
-  const sandboxDriver = (env.DF_SANDBOX_DRIVER ?? "").trim().toLowerCase();
+  // 6. The sandbox seam — decided by the RESOLVED driver, never by the env string. An unset
+  //    DF_SANDBOX_DRIVER resolves to opensandbox (#620), so a raw comparison skipped every check below
+  //    for a run that would then create an opensandbox sandbox anyway (#803).
+  const sandboxDriver = resolveSandboxDriverName(env);
   const sandboxEndpoint = (env.DF_SANDBOX_ENDPOINT ?? "").trim();
   if (sandboxDriver === "opensandbox") {
     if (sandboxEndpoint === "") {
