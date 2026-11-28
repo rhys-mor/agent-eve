@@ -135,11 +135,22 @@ typed, because an unset `DF_SANDBOX_DRIVER` resolves to `opensandbox`:
 | `DF_SANDBOX_DRIVER=dry-run`         | on **this filesystem**, because you named it         |
 | anything else                       | **refused**, naming the variables to set             |
 
-An isolated run therefore needs a reachable sandbox: `DF_SANDBOX_ENDPOINT` and `DF_SANDBOX_IMAGE`, plus -
-on a local K8s harness - **`DF_SANDBOX_USE_SERVER_PROXY=1`**. Without that last one the cluster's pod IP is
-unreachable from the host and every sandbox create fails readiness with
-`health check timed out after 30s ... useServerProxy=false` (#354). `npm run df:local-run` refuses up front
-with the variable to set, rather than failing deep inside the run.
+An isolated run therefore needs a reachable sandbox: `DF_SANDBOX_ENDPOINT` (with its scheme, e.g.
+`http://127.0.0.1:18082`) and `DF_SANDBOX_IMAGE`, plus - on a local K8s harness - **`DF_SANDBOX_USE_SERVER_PROXY=1`**.
+Without that last one the cluster's pod IP is unreachable from the host and every sandbox create fails
+readiness with `health check timed out after 30s ... useServerProxy=false` (#354). `npm run df:local-run`
+refuses up front with the variable to set, rather than failing deep inside the run.
+
+**Isolation also needs the VAULT path, because that is what puts the repository INSIDE the sandbox.** Set
+`DF_SANDBOX_VAULT_ENABLED=1` and `DF_SANDBOX_EGRESS_GIT_HOST=github.com`:
+
+- the vault flag gives the sandbox its own `git clone` and a push credential the egress sidecar injects, so
+  the coding loop works on the real checkout rather than an empty directory;
+- the git host must be named because sandbox egress is **deny by default**; without it the run aborts after
+  the plan with `binding "git-push" host "github.com" is not allowed by egress policy`.
+
+An isolated run WITHOUT the vault flag is **refused** rather than started, because nothing would have put a
+checkout there - the alternative is coding silently in an empty workspace.
 
 Only the **coding** phase needs the sandbox. A run that parks awaiting plan approval has not created one
 yet, which is why a plan-only run costs nothing here.
