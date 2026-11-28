@@ -1,0 +1,95 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { decideCodingWorkspace } from "../../scripts/dark-factory-runner";
+
+/**
+ * #803 — where the Developer Agent's code executes is decided by the RESOLVED provider.
+ *
+ * The runner used to choose the coding phase's workspace from `vaultPath`, which needs
+ * `DF_SANDBOX_VAULT_ENABLED` as well as the driver string. So a run that followed the docs exactly -
+ * driver `opensandbox`, no vault flag - received `process.cwd()`, and the provider's lazily created
+ * sandbox was never materialized: measured, `listSandboxInfos()` returned 0 for a whole run while the
+ * log claimed no driver problem at all.
+ *
+ * The decision is a pure function on purpose. A raw `process.env` comparison cannot answer "where will
+ * this code execute?" - an unset driver resolves to `opensandbox` (#620) - and a source-regex guard
+ * alone would only prove a string exists. The refusal cases below are each paired with a CONTROL that
+ * must genuinely proceed, because a function that refused everything would satisfy every refusal case.
+ */
+
+const SOURCE = readFileSync(
+  path.resolve(process.cwd(), "scripts/dark-factory-runner.ts"),
+  "utf8",
+);
+
+const HOST = "C:/host/target-checkout";
+const SANDBOX = "/workspace";
+
+function input(
+  over: Partial<Parameters<typeof decideCodingWorkspace>[0]> = {},
+): Parameters<typeof decideCodingWorkspace>[0] {
+  return {
+    isolated: true,
+    driver: "opensandbox",
+    sandboxWorkspace: SANDBOX,
+    hostWorkspace: HOST,
+    ...over,
+  };
+}
+
+describe("#803 AC1 - the resolved driver and the workspace cannot disagree", () => {
+  it("hands an isolated provider the SANDBOX workspace, never the host tree", () => {
+    const decision = decideCodingWorkspace(input());
+
+    expect(decision.refusal).toBeUndefined();
+    expect(decision.workspace).toBe(SANDBOX);
+    expect(decision.workspace).not.toBe(HOST);
+  });
+
+  it("CONTROL: the isolated case genuinely proceeds, so the refusals are not vacuous", () => {
+    // Without this, a `decideCodingWorkspace` that refused EVERYTHING would pass every refusal case.
+    expect(decideCodingWorkspace(input()).refusal).toBeUndefined();
+    expect(decideCodingWorkspace(input({ isolated: true, driver: "opensandbox" })).workspace).toBe(
+      SANDBOX,
+    );
+  });
+
+  it("REFUSES a sandbox driver that reports non-isolated, and says why", () => {
+    // The resolver cannot produce this shape today. It is the shape that would silently put generated
+    // code on the host tree, so it must refuse rather than quietly fall back - the posture
+    // `amm-scan-runner.ts` already takes ("AC5: refuse, never the host").
+    const decision = decideCodingWorkspace(input({ isolated: false, driver: "opensandbox" }));
+
+    expect(decision.refusal).toBeDefined();
+    expect(decision.refusal).toMatch(/isolated/i);
+    expect(decision.refusal).toMatch(/DF_SANDBOX_DRIVER/);
+    // A generator of host paths is exactly the bug: the answer must never be the host tree here.
+    expect(decision.workspace).not.toBe(HOST);
+  });
+
+  it("keeps the explicit `local` opt-out on the host tree, unchanged", () => {
+    const decision = decideCodingWorkspace(input({ isolated: false, driver: "local" }));
+
+    expect(decision.refusal).toBeUndefined();
+    expect(decision.workspace).toBe(HOST);
+  });
+
+  it("keeps `dry-run` selectable rather than refusing it", () => {
+    const decision = decideCodingWorkspace(input({ isolated: false, driver: "dry-run" }));
+
+    expect(decision.refusal).toBeUndefined();
+    expect(decision.workspace).toBe(HOST);
+  });
+});
+
+describe("#803 AC2 - the reproduction is pinned, not narrated", () => {
+  it("does not choose the coding phase's workspace from the vault flag", () => {
+    // The exact construct that caused the defect. It fails today and cannot come back unnoticed.
+    expect(SOURCE).not.toMatch(/vaultPath\s*\?\s*sandboxWorkspace\s*:\s*process\.cwd\(\)/);
+  });
+
+  it("wires the decision into the coding phase", () => {
+    expect(SOURCE).toMatch(/decideCodingWorkspace\(/);
+  });
+});

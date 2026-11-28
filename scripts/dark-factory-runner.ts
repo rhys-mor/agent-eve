@@ -2450,6 +2450,23 @@ export function buildFixCycleAdapter(deps: FixCycleAdapterDeps): AttemptFixes {
   });
 }
 
+/**
+ * #803 — where the Developer Agent's code executes, decided by the RESOLVED provider.
+ *
+ * A raw `process.env` comparison cannot answer this: an unset `DF_SANDBOX_DRIVER` resolves to
+ * `opensandbox`, so a run that never mentions a driver is isolated by default (#620). The provider is
+ * the only thing that knows, which is why the same question is already asked that way in
+ * `amm-scan-runner.ts` ("refuse, never the host").
+ */
+export function decideCodingWorkspace(input: {
+  isolated: boolean;
+  driver: string;
+  sandboxWorkspace: string;
+  hostWorkspace: string;
+}): { workspace: string; refusal?: string } {
+  throw new Error("not implemented");
+}
+
 export async function runCodingPhase<T>(
   provider: SandboxProvider,
   workspaceDir: string,
