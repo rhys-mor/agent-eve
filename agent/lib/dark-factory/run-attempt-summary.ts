@@ -1,4 +1,4 @@
-import type { RunStatus, RunSummary } from "./run-history";
+import type { RunStatus, RunSummary, RunVisibility } from "./run-history";
 
 /**
  * The summary for a run the LEDGER never minted (#681).
@@ -24,6 +24,8 @@ export function buildAttemptSummary(input: {
   startedAt?: string;
   iterationCount?: number;
   prUrl?: string;
+  /** #792 (R2 of #790): what the run's observability was. Absent unless the run measured it. */
+  visibility?: RunVisibility;
 }): RunSummary {
   return {
     runId: input.runId,
@@ -40,6 +42,7 @@ export function buildAttemptSummary(input: {
     ...(input.startedAt === undefined ? {} : { startedAt: input.startedAt }),
     ...(input.completedAt === undefined ? {} : { completedAt: input.completedAt }),
     ...(input.prUrl === undefined ? {} : { prUrl: input.prUrl }),
+    ...(input.visibility === undefined ? {} : { visibility: input.visibility }),
   };
 }
 

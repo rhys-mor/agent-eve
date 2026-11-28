@@ -168,6 +168,9 @@ import {
   buildAttemptSummary,
 } from "../agent/lib/dark-factory/run-attempt-summary";
 import type { RunStatus } from "../agent/lib/dark-factory/run-history";
+// #792 (R2 of #790): the visibility vocabulary's single definition. This file already imports run-history
+// twice, so a third import costs nothing and keeps the value import separate from the type imports.
+import { runVisibilityFor } from "../agent/lib/dark-factory/run-history";
 import { createUsageStore } from "../agent/lib/dark-factory/usage-store-provider";
 import {
   FINISHED_RUN_STATUSES,
@@ -275,6 +278,14 @@ type ActiveRun = {
   ledgerRecorded?: boolean;
   /** When this attempt began, for the row recorded when the ledger has none (#681). */
   startedAt?: string;
+  /**
+   * #792 (R2 of #790): when this run's sandbox became observable, and when the view was released.
+   *
+   * Both absent when the run never had a sandbox to look at. That is a MEASUREMENT rather than an absence -
+   * the report states `observed: false` rather than staying silent - which is why these are read as a pair.
+   */
+  observableAt?: string;
+  releasedAt?: string;
   runHistory: Parameters<typeof applyTerminalLifecycle>[0]["runHistory"];
   labelWriter?: Parameters<typeof applyTerminalLifecycle>[0]["labelWriter"];
 };
@@ -1364,6 +1375,13 @@ async function main(): Promise<void> {
     if (codingWorkspace.refusal !== undefined) {
       throw new Error(codingWorkspace.refusal);
     }
+    // #792 (R2 of #790): an ISOLATED provider means this run has a sandbox, and a sandbox is what R1's view
+    // reads. A non-isolated provider means there is nothing to look at, which the report states explicitly
+    // (`observed: false`) rather than leaving the field absent. Guarded, so a resumed run keeps the first
+    // time observability began rather than overwriting it with the resume.
+    if (activeRun !== null && codingProvider.isolated && activeRun.observableAt === undefined) {
+      activeRun.observableAt = new Date().toISOString();
+    }
 
     loopResult = await runCodingPhase(
       codingProvider,
@@ -1637,6 +1655,12 @@ async function main(): Promise<void> {
           }
         }
         return loopOutcome;
+      },
+      // #792 (R2 of #790): the phase owns the sandbox's lifetime, so its dispose is where the release is
+      // known. `runCodingPhase` guarantees this runs AFTER the dispose, so the report cannot claim the view
+      // ended while it was still live - and it fires on the throw path too.
+      () => {
+        if (activeRun !== null) activeRun.releasedAt = new Date().toISOString();
       },
     );
   } catch (error) {
@@ -2542,6 +2566,10 @@ export async function runCodingPhase<T>(
     return await phase(tools, provider);
   } finally {
     await provider.dispose?.();
+    // #792 (R2 of #790): AFTER the dispose, never before - a release reported earlier would claim the view
+    // ended while the sandbox was still live. Called on both the return and the throw path, because this
+    // finally is what both of them pass through.
+    onReleased?.();
   }
 }
 
@@ -2697,6 +2725,14 @@ export async function recordRunAttemptSummary(
   outcome: { status: RunStatus; completedAt: string; iterationCount?: number; prUrl?: string },
 ): Promise<void> {
   if (!active) return;
+  // #792 (R2 of #790): what this run's observability WAS, derived from the state this function already
+  // receives. A run that never had a sandbox reports `observed: false` - a measurement - rather than
+  // leaving the field absent, which is the state that reads as "never recorded".
+  const visibility = runVisibilityFor({
+    observable: active.observableAt !== undefined,
+    ...(active.observableAt === undefined ? {} : { observableAt: active.observableAt }),
+    ...(active.releasedAt === undefined ? {} : { releasedAt: active.releasedAt }),
+  });
   // #681: the decision lives in a pure predicate so it can be asserted without a database. It fails
   // closed, and it refuses to pretend against a store that cannot persist.
   const decision = attemptRecordingDecision({
@@ -2732,6 +2768,7 @@ export async function recordRunAttemptSummary(
         ...(active.startedAt === undefined ? {} : { startedAt: active.startedAt }),
         ...(outcome.iterationCount === undefined ? {} : { iterationCount: outcome.iterationCount }),
         ...(outcome.prUrl === undefined ? {} : { prUrl: outcome.prUrl }),
+        visibility,
       });
       if (!updated.ok) {
         console.warn(
@@ -2760,6 +2797,7 @@ export async function recordRunAttemptSummary(
         ...(active.startedAt === undefined ? {} : { startedAt: active.startedAt }),
         ...(outcome.iterationCount === undefined ? {} : { iterationCount: outcome.iterationCount }),
         ...(outcome.prUrl === undefined ? {} : { prUrl: outcome.prUrl }),
+        visibility,
       }),
     );
     if (!result.ok) {
