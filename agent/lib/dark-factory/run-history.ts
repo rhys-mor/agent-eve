@@ -145,10 +145,23 @@ export function runVisibilityFor(input: {
  * The line a run's report shows for its observability (#792, R2 of #790).
  *
  * Rendered from the block rather than assembled at each call site, so the ticket comment, the summary and any
- * later reader all say the same thing.
+ * later reader all say the same thing - and so "this run had no sandbox to look at" cannot be forgotten in
+ * one of them and left as silence.
  */
 export function renderVisibilityLine(visibility: RunVisibility): string {
-  throw new Error("not implemented");
+  if (!visibility.observed) {
+    // The state R1 leaves behind is silence, which reads the same as "never recorded" - so this case is
+    // stated rather than omitted.
+    return "- **Observability**: this run had no sandbox to look at";
+  }
+  const since = visibility.observableAt === undefined ? "" : ` since ${visibility.observableAt}`;
+  if (visibility.releasedAt === undefined) {
+    return `- **Observability**: the sandbox is observable${since}`;
+  }
+  return (
+    `- **Observability**: the sandbox was observable${since}, ` +
+    `and the view was released when the run finished (${visibility.releasedAt})`
+  );
 }
 
 /** Immutable, compact event record; no raw prompts or free-form issue content. */

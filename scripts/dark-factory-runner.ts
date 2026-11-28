@@ -170,7 +170,7 @@ import {
 import type { RunStatus, RunVisibility } from "../agent/lib/dark-factory/run-history";
 // #792 (R2 of #790): the visibility vocabulary's single definition. This file already imports run-history
 // twice, so a third import costs nothing and keeps the value import separate from the type imports.
-import { runVisibilityFor } from "../agent/lib/dark-factory/run-history";
+import { renderVisibilityLine, runVisibilityFor } from "../agent/lib/dark-factory/run-history";
 import { createUsageStore } from "../agent/lib/dark-factory/usage-store-provider";
 import {
   FINISHED_RUN_STATUSES,
@@ -2010,7 +2010,9 @@ export function dodOutcomeComment(
       `🤖 **Eve** (Dark Factory) — Story #${issueNum} Completed with Verified Traceability ✅\n\n` +
       `- **PR**: ${dodResult.pr.url}\n` +
       `- **Traceability Matrix**:\n\n${dodResult.traceabilityTable ?? "Verified"}\n` +
-      `- **Lifecycle**: \`df:done\``
+      // #792 (R2 of #790): what the run's observability was, stated in the comment a human reads.
+      (visibility === undefined ? "" : `${renderVisibilityLine(visibility)}\n`) +
+      `- **Lifecycle**: \`df:done\`` +
  +
       // #759: the lifecycle line said the work was finished and stopped there, leaving a reader to
       // guess whether anything was expected of them. The sign-off request says what is being asked and
@@ -2050,6 +2052,9 @@ export function dodOutcomeComment(
         `re-check.\n`
       : "") +
     (findings ? `\n**Outstanding findings**\n\n${findings}\n` : "") +
+    // #792 (R2 of #790): the not-done comment is where a reader looks for WHY, so it carries the
+    // observability line too - including when the answer is that there was nothing to look at.
+    (visibility === undefined ? "" : `\n${renderVisibilityLine(visibility)}\n`) +
     `\n- **Lifecycle**: \`${dodResult.status}\``
   );
 }
@@ -2292,7 +2297,13 @@ export async function runDefinitionOfDonePhase(
     args.repo.split("/")[0],
     args.repo.split("/")[1],
     args.issue,
-    dodOutcomeComment(args.issue, dodResult),
+    dodOutcomeComment(
+      args.issue,
+      dodResult,
+      // #792 (R2 of #790): the run's own observability, from the state the run kept - the same derivation
+      // the summary uses, so the ticket and the record cannot disagree.
+      activeRun === null ? undefined : runVisibilityOf(activeRun),
+    ),
   );
 
   return {
@@ -2712,6 +2723,20 @@ export function parksForHumanApproval(input: {
  * both entry paths can call it, and so its behavior is reachable from a test.
  */
 /**
+ * #792 (R2 of #790): the visibility block for a run, derived from the state the run kept.
+ *
+ * One definition for both readers - the persisted summary and the ticket comment - so the two cannot report
+ * different observability for the same run.
+ */
+export function runVisibilityOf(active: ActiveRun): RunVisibility {
+  return runVisibilityFor({
+    observable: active.observableAt !== undefined,
+    ...(active.observableAt === undefined ? {} : { observableAt: active.observableAt }),
+    ...(active.releasedAt === undefined ? {} : { releasedAt: active.releasedAt }),
+  });
+}
+
+/**
  * Record a run the LEDGER never minted (#681), so the history can see that it happened.
  *
  * A no-op when the ledger has a run for this attempt: that run is already the record, and writing a
@@ -2729,11 +2754,7 @@ export async function recordRunAttemptSummary(
   // #792 (R2 of #790): what this run's observability WAS, derived from the state this function already
   // receives. A run that never had a sandbox reports `observed: false` - a measurement - rather than
   // leaving the field absent, which is the state that reads as "never recorded".
-  const visibility = runVisibilityFor({
-    observable: active.observableAt !== undefined,
-    ...(active.observableAt === undefined ? {} : { observableAt: active.observableAt }),
-    ...(active.releasedAt === undefined ? {} : { releasedAt: active.releasedAt }),
-  });
+  const visibility = runVisibilityOf(active);
   // #681: the decision lives in a pure predicate so it can be asserted without a database. It fails
   // closed, and it refuses to pretend against a store that cannot persist.
   const decision = attemptRecordingDecision({
