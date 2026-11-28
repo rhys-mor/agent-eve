@@ -307,6 +307,25 @@ That is deliberate, and it follows the convention the record already documents: 
 The run's observability is the **coding phase's** sandbox. The Definition of Done's fix pass opens its own (#718,
 ADR 0093), and that one is not what the view reads.
 
+### Where the view gets its address (#790 R3)
+
+The view does not decide whether a run's sandbox can be observed - **the provider declares it**. `SandboxProvider`
+gained an optional `observe()` returning one of two things:
+
+| the provider says               | what the console shows                                                                 |
+|:--------------------------------|:---------------------------------------------------------------------------------------|
+| `{ observable: true, address }` | the address the view reads the sandbox through, subject to the local-only policy below |
+| `{ observable: false, reason }` | `not-observable`, carrying the provider's own reason                                   |
+| (nothing - no `observe` at all) | `not-observable`: the provider declares no observation capability                      |
+
+That is why a `local` or `dry-run` run says **"the local driver executes on this filesystem; there is no sandbox
+to observe"** rather than showing an empty panel: those providers execute here, so they have no sandbox, and they
+say so instead of leaving you to infer it.
+
+The address the provider declares is the address the console **connects to**, so the declaration cannot drift
+from the connection. What stays the console's decision is exposure: an address that is not on this machine is
+refused as `not-local`, which is why a remote or cluster sandbox still yields no view.
+
 ### Tearing down (#553 AC5)
 
 ```bash
