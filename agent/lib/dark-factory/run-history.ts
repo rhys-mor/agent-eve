@@ -93,13 +93,19 @@ export interface RunSummary {
    * mapping, so reassigning a repository cannot rewrite history.
    */
   tenantId?: string;
+  /**
+   * #792 (R2 of #790) - what this run's observability was, when the run measured it. Absent unless actually
+   * measured; `observed: false` remains a measurement.
+   */
+  visibility?: RunVisibility;
 }
 
 /**
  * #792 (R2 of #790) - what a run's observability WAS.
  *
  * Present when the run MEASURED it. `observed: false` is a measurement - the run had no sandbox to look at -
- * while an absent block means the run never measured it at all.
+ * while an absent block means the run never measured it at all. That is the same distinction `latencyMs`
+ * draws above, and it is why a run with nothing to observe says so rather than staying silent.
  */
 export interface RunVisibility {
   observed: boolean;
@@ -113,6 +119,8 @@ export interface RunVisibility {
 
 /**
  * Derive the visibility block from what the run actually did.
+ *
+ * Pure, so "a run with no observation SAYS SO" is assertable without a run, a store or a sandbox.
  */
 export function runVisibilityFor(input: {
   /** Whether the run ever had a sandbox to observe. */
@@ -120,7 +128,17 @@ export function runVisibilityFor(input: {
   observableAt?: string;
   releasedAt?: string;
 }): RunVisibility {
-  throw new Error("not implemented");
+  if (!input.observable) {
+    // A MEASUREMENT rather than an absence: the run looked, and there was no sandbox to look at.
+    return { observed: false, reason: "never-observed" };
+  }
+  return {
+    observed: true,
+    ...(input.observableAt === undefined ? {} : { observableAt: input.observableAt }),
+    ...(input.releasedAt === undefined ? {} : { releasedAt: input.releasedAt }),
+    // Derived from the facts, so a run cannot be described as released while carrying no release time.
+    reason: input.releasedAt === undefined ? "sandbox-ready" : "run-finished",
+  };
 }
 
 /** Immutable, compact event record; no raw prompts or free-form issue content. */
