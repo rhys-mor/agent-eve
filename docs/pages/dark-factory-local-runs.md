@@ -205,13 +205,14 @@ so a consumer can read events line-wise without stripping text and an operator s
 errors. The schema is defined in
 [`sandbox-events.ts`](../../agent/lib/dark-factory/sandbox-events.ts).
 
-| Field      | Type   | Notes                                                                                  |
-|------------|--------|----------------------------------------------------------------------------------------|
-| `ts`       | string | ISO-8601 UTC. Lets a consumer render ordering without guessing.                        |
-| `step`     | string | One of `check`, `vendor`, `cluster`, `deploy`, `forward`, `proof`, `teardown`, `done`. |
-| `phase`    | string | One of `start`, `success`, `failure`, `skip`.                                          |
-| `message`  | string | Short and human-readable. Structured detail goes in optional extra keys.               |
-| `exitCode` | number | Present on the terminal `done` event only.                                             |
+| Field      | Type   | Notes                                                                                             |
+|------------|--------|---------------------------------------------------------------------------------------------------|
+| `ts`       | string | ISO-8601 UTC. Lets a consumer render ordering without guessing.                                   |
+| `step`     | string | One of `check`, `vendor`, `cluster`, `deploy`, `forward`, `proof`, `teardown`, `observe`, `done`. |
+| `phase`    | string | One of `start`, `success`, `failure`, `skip`.                                                     |
+| `message`  | string | Short and human-readable. Structured detail goes in optional extra keys.                          |
+| `reason`   | string | Present on `observe` events: `sandbox-ready`, `run-finished` or `never-observed`.                 |
+| `exitCode` | number | Present on the terminal `done` event only.                                                        |
 
 The terminal event is always `step: "done"` and carries the exit code, so a consumer stops on one
 line instead of inferring completion from silence. A `phase: "skip"` event means the stage was

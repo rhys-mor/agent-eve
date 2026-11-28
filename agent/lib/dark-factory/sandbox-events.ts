@@ -23,6 +23,8 @@ export type ProvisionStep =
   | "forward"
   | "proof"
   | "teardown"
+  // #792 (R2 of #790): the run's observability, reported through THIS surface rather than a second one.
+  | "observe"
   | "done";
 
 export type ProvisionPhase = "start" | "success" | "failure" | "skip";
@@ -36,6 +38,11 @@ export interface ProvisionEvent {
   message: string;
   /** Present on the terminal `done` event only. */
   exitCode?: number;
+  /**
+   * Present on `observe` events: WHY observability started or ended. Closed, so a consumer can branch on it
+   * rather than parse the message.
+   */
+  reason?: VisibilityReason;
 }
 
 /** An event without its timestamp: the emitter stamps it. */
@@ -66,21 +73,39 @@ export function createNdjsonEmitter(
 export const noopEmitter = (): void => {
   /* intentional: a caller that does not want events still gets a valid core */
 };
+
 /**
  * #792 (R2 of #790) - WHY a run's observability started or ended.
  *
  * A closed set, like the steps and phases above: a consumer branches on it, so it must not be free text.
+ * `never-observed` is deliberately a REASON rather than silence - a run whose sandbox could not be observed
+ * must say so, or "nobody could look" reads the same as "nothing was recorded".
  */
 export type VisibilityReason = "sandbox-ready" | "run-finished" | "never-observed";
 
 /**
  * The event a consumer renders for a run's observability.
  *
- * Kept in this module rather than at each call site so the vocabulary has ONE definition.
+ * Kept in this module rather than at each call site so the vocabulary has ONE definition: visibility reports
+ * through the surface that already carries sandbox lifecycle events, which is #790's constraint.
  */
 export function visibilityEvent(input: {
   reason: VisibilityReason;
   message?: string;
 }): ProvisionEventInput {
-  throw new Error("not implemented");
+  // `never-observed` is a SKIP, not a failure: nothing went wrong, there was simply nothing to look at - and
+  // saying so is the point, since silence is the state that reads as "not recorded".
+  const phase: ProvisionPhase = input.reason === "never-observed" ? "skip" : "success";
+  const defaultMessage =
+    input.reason === "sandbox-ready"
+      ? "This run's sandbox is observable"
+      : input.reason === "run-finished"
+        ? "The view was released because the run finished"
+        : "This run was never observable: no sandbox was available to look at";
+  return {
+    step: "observe",
+    phase,
+    message: input.message ?? defaultMessage,
+    reason: input.reason,
+  };
 }
