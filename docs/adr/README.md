@@ -155,3 +155,4 @@ changes, write a new one that supersedes it.
 | [0099](0099-a-sandbox-view-reads-and-exposes-nothing.md)                 | A sandbox view reads the workspace, and exposes nothing                                             | Accepted           |
 | [0100](0100-isolation-is-decided-by-the-resolved-provider.md)            | Isolation is decided by the resolved provider, not by a driver string                               | Accepted           |
 | [0101](0101-a-run-reports-its-own-observability.md)                      | A run reports its own observability, through the surface that already carries sandbox events        | Accepted           |
+| [0102](0102-observation-is-declared-by-the-provider.md)                  | Observation is declared by the provider, not assumed by the caller                                  | Accepted           |
