@@ -326,6 +326,40 @@ The address the provider declares is the address the console **connects to**, so
 from the connection. What stays the console's decision is exposure: an address that is not on this machine is
 refused as `not-local`, which is why a remote or cluster sandbox still yields no view.
 
+### Observing a sandbox that is not on this machine (#790 R4)
+
+By default the view serves **loopback only**. Reaching a sandbox elsewhere is an explicit act: name its host in
+`DF_SANDBOX_VIEW_ALLOWED_HOSTS` (comma-separated), and the console will read it through that address.
+
+```bash
+# the sandbox is reached at a non-loopback address; name exactly that host
+export DF_SANDBOX_ENDPOINT=10.20.30.40:8080
+export DF_SANDBOX_VIEW_ALLOWED_HOSTS=10.20.30.40
+```
+
+Three things worth knowing:
+
+- **The match is exact.** Allowing `10.20.30.40` does not serve `10.20.30.40.evil.example`. A blank entry is
+  ignored, so a trailing comma is not a wildcard.
+- **Nothing new is exposed.** The read happens server-side, through the console's own authenticated request -
+  no listener, no tunnel, and no credential in a URL. The console is still the only thing that talks to the
+  sandbox.
+- **The refusal tells you the act.** A non-loopback address without an entry reads *"…name that host in
+  `DF_SANDBOX_VIEW_ALLOWED_HOSTS`"*, rather than a bare "not local".
+
+To prove it on your own machine - a real sandbox, created and terminated by the script, so the claim is
+measured rather than asserted:
+
+```bash
+kubectl -n opensandbox-system port-forward --address <a-non-loopback-ip> svc/opensandbox-server 18082:80 &
+DF_SANDBOX_ENDPOINT=<a-non-loopback-ip>:18082 DF_SANDBOX_USE_SERVER_PROXY=1 \
+  DF_SANDBOX_IMAGE=df-sandbox-webfeedpoc:4 npx tsx scripts/verify-sandbox-view-remote.ts
+```
+
+It **refuses to run against a loopback endpoint**: loopback is already allowed, so proving the policy there
+would prove nothing. Observing a sandbox in a *deployed* environment (AKS) is not available yet - a deployed run
+needs an out-of-band executor first (#668), and until that lands a remote run does not exist to observe.
+
 ### Tearing down (#553 AC5)
 
 ```bash

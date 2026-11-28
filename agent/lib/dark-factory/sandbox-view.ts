@@ -235,6 +235,34 @@ export function isLocalSandboxEndpoint(endpoint: string | undefined): boolean {
   return LOOPBACK_HOSTS.has(hostOf(raw).toLowerCase());
 }
 
+/**
+ * #794 (R4 of #790) - the hosts an operator has EXPLICITLY allowed the console to read a sandbox at.
+ *
+ * A list of NAMES rather than a boolean, for the reason `sandbox-provider.ts` already gives about the driver:
+ * a boolean can default open, a name cannot. Blank entries are dropped, so a trailing comma is not a wildcard.
+ */
+export function parseAllowedViewHosts(env: Record<string, string | undefined>): string[] {
+  return (env.DF_SANDBOX_VIEW_ALLOWED_HOSTS ?? "")
+    .split(",")
+    .map((entry) => entry.trim().toLowerCase())
+    .filter((entry) => entry.length > 0);
+}
+
+/**
+ * May this console read a sandbox at this address?
+ *
+ * Loopback always - that is the default posture R1 set and epic #790's MUST 2 keeps. Anything else only when
+ * the operator has NAMED the host. The comparison is EXACT on the host, never a prefix or a substring, so
+ * allowing `10.0.0.5` does not serve `10.0.0.5.evil.example`.
+ */
+export function isViewableSandboxAddress(
+  address: string,
+  allowedHosts: readonly string[],
+): boolean {
+  if (isLocalSandboxEndpoint(address)) return true;
+  return allowedHosts.includes(hostOf(address).toLowerCase());
+}
+
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -320,11 +348,16 @@ export async function openSandboxView(
 
   const address = observation.address;
 
-  if (!isLocalSandboxEndpoint(address)) {
+  // #794 (R4 of #790): loopback by default, a non-loopback address only as an EXPLICIT act. The refusal names
+  // the act, because an operator who hits it should be told the fix rather than just the boundary.
+  const allowedHosts = parseAllowedViewHosts(env);
+  if (!isViewableSandboxAddress(address, allowedHosts)) {
     return {
       ok: false,
       reason: "not-local",
-      message: `This run's sandbox is reached at ${address}, which is not this machine. A local sandbox view is offered for local runs only.`,
+      message:
+        `This run's sandbox is reached at ${address}, which is not this machine. ` +
+        `Reaching it from here is an explicit act: name that host in DF_SANDBOX_VIEW_ALLOWED_HOSTS.`,
     };
   }
 
