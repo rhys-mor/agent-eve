@@ -66,3 +66,21 @@ export function createNdjsonEmitter(
 export const noopEmitter = (): void => {
   /* intentional: a caller that does not want events still gets a valid core */
 };
+/**
+ * #792 (R2 of #790) - WHY a run's observability started or ended.
+ *
+ * A closed set, like the steps and phases above: a consumer branches on it, so it must not be free text.
+ */
+export type VisibilityReason = "sandbox-ready" | "run-finished" | "never-observed";
+
+/**
+ * The event a consumer renders for a run's observability.
+ *
+ * Kept in this module rather than at each call site so the vocabulary has ONE definition.
+ */
+export function visibilityEvent(input: {
+  reason: VisibilityReason;
+  message?: string;
+}): ProvisionEventInput {
+  throw new Error("not implemented");
+}
