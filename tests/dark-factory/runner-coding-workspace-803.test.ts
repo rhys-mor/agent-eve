@@ -117,3 +117,21 @@ describe("#803 AC3 - the raw driver string is not the question anywhere", () => 
     expect(resolveSandboxDriverName({ DF_SANDBOX_DRIVER: "dry-run" })).toBe("dry-run");
   });
 });
+
+describe("#803 AC4 - isolation and observability agree", () => {
+  const VIEW = readFileSync(
+    path.resolve(process.cwd(), "agent/lib/dark-factory/sandbox-view.ts"),
+    "utf8",
+  );
+
+  it("does not gate the view on the vault flag that stopped deciding the workspace", () => {
+    // R1's own suite owns the view's behaviour - available for a live local sandbox, `no-live-sandbox`
+    // once it is gone, nothing at all for a remote endpoint - so this does not restate those. What #803
+    // must not do is leave the view depending on the vault path, the flag it just stopped using to decide
+    // where code runs: a view gated that way would be invisible in exactly the configuration #803 makes
+    // isolated, which is the whole point of the two changes fitting together.
+    expect(VIEW).not.toMatch(/DF_SANDBOX_VAULT_ENABLED/);
+    // The live sandbox list stays the only state the view answers from.
+    expect(VIEW).toMatch(/listSandboxInfos/);
+  });
+});
