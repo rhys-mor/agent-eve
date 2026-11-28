@@ -2532,6 +2532,7 @@ export async function runCodingPhase<T>(
   provider: SandboxProvider,
   workspaceDir: string,
   phase: (tools: WorkspaceTools, provider: SandboxProvider) => Promise<T>,
+  onReleased?: () => void,
 ): Promise<T> {
   const tools = provider.create(workspaceDir);
   try {
