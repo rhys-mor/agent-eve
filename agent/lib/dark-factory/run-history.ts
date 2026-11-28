@@ -1,6 +1,7 @@
 import { MAX_METRIC_COST_USD, MAX_METRIC_LATENCY_MS } from "./metrics";
 import type { CostGovernorRefusal } from "./cost-governor";
 import type { TripReason } from "./circuit-breaker";
+import type { VisibilityReason } from "./sandbox-events";
 
 export function normalizeRunDateRange(
   from: string | undefined,
@@ -92,6 +93,75 @@ export interface RunSummary {
    * mapping, so reassigning a repository cannot rewrite history.
    */
   tenantId?: string;
+  /**
+   * #792 (R2 of #790) - what this run's observability was, when the run measured it. Absent unless actually
+   * measured; `observed: false` remains a measurement.
+   */
+  visibility?: RunVisibility;
+}
+
+/**
+ * #792 (R2 of #790) - what a run's observability WAS.
+ *
+ * Present when the run MEASURED it. `observed: false` is a measurement - the run had no sandbox to look at -
+ * while an absent block means the run never measured it at all. That is the same distinction `latencyMs`
+ * draws above, and it is why a run with nothing to observe says so rather than staying silent.
+ */
+export interface RunVisibility {
+  observed: boolean;
+  /** Present when observed: when the sandbox became observable. */
+  observableAt?: string;
+  /** Present when observability ended: when the view was released. */
+  releasedAt?: string;
+  /** The latest visibility fact: why it started, why it ended, or why it was never possible. */
+  reason: VisibilityReason;
+}
+
+/**
+ * Derive the visibility block from what the run actually did.
+ *
+ * Pure, so "a run with no observation SAYS SO" is assertable without a run, a store or a sandbox.
+ */
+export function runVisibilityFor(input: {
+  /** Whether the run ever had a sandbox to observe. */
+  observable: boolean;
+  observableAt?: string;
+  releasedAt?: string;
+}): RunVisibility {
+  if (!input.observable) {
+    // A MEASUREMENT rather than an absence: the run looked, and there was no sandbox to look at.
+    return { observed: false, reason: "never-observed" };
+  }
+  return {
+    observed: true,
+    ...(input.observableAt === undefined ? {} : { observableAt: input.observableAt }),
+    ...(input.releasedAt === undefined ? {} : { releasedAt: input.releasedAt }),
+    // Derived from the facts, so a run cannot be described as released while carrying no release time.
+    reason: input.releasedAt === undefined ? "sandbox-ready" : "run-finished",
+  };
+}
+
+/**
+ * The line a run's report shows for its observability (#792, R2 of #790).
+ *
+ * Rendered from the block rather than assembled at each call site, so the ticket comment, the summary and any
+ * later reader all say the same thing - and so "this run had no sandbox to look at" cannot be forgotten in
+ * one of them and left as silence.
+ */
+export function renderVisibilityLine(visibility: RunVisibility): string {
+  if (!visibility.observed) {
+    // The state R1 leaves behind is silence, which reads the same as "never recorded" - so this case is
+    // stated rather than omitted.
+    return "- **Observability**: this run had no sandbox to look at";
+  }
+  const since = visibility.observableAt === undefined ? "" : ` since ${visibility.observableAt}`;
+  if (visibility.releasedAt === undefined) {
+    return `- **Observability**: the sandbox is observable${since}`;
+  }
+  return (
+    `- **Observability**: the sandbox was observable${since}, ` +
+    `and the view was released when the run finished (${visibility.releasedAt})`
+  );
 }
 
 /** Immutable, compact event record; no raw prompts or free-form issue content. */

@@ -15,6 +15,7 @@
  * function and gates on the PR alone.
  */
 import { describe, expect, it } from "vitest";
+import { runVisibilityFor } from "../../agent/lib/dark-factory/run-history";
 import { dodOutcomeComment } from "../../scripts/dark-factory-runner";
 import type { DefinitionOfDoneResult } from "../../agent/lib/dark-factory/definition-of-done";
 
@@ -198,5 +199,51 @@ describe("#673 the blocked comment carries the acceptance traceability", () => {
     );
 
     expect(body).not.toContain("**Checks not finished**");
+  });
+});
+
+/**
+ * #792 (R2 of #790) - the ticket comment says what was observable.
+ *
+ * The comment is the human-facing report, and it is read by someone deciding whether to look at the run.
+ * So it carries the same line the run summary carries - including the case where there was nothing to look
+ * at, which is otherwise indistinguishable from the run never having said.
+ */
+describe("#792 the ticket comment says what was observable", () => {
+  it("carries the observability line in the COMPLETED comment", () => {
+    const body = dodOutcomeComment(
+      212,
+      result({ ok: true, status: "done" }),
+      runVisibilityFor({
+        observable: true,
+        observableAt: "2026-11-28T10:00:00.000Z",
+        releasedAt: "2026-11-28T10:07:30.000Z",
+      }),
+    );
+
+    expect(body).toMatch(/Observability/);
+    expect(body).toContain("2026-11-28T10:07:30.000Z");
+  });
+
+  it("carries it in the NOT-done comment too, which is where a reader looks for why", () => {
+    const body = dodOutcomeComment(
+      212,
+      result({
+        ok: false,
+        status: "blocked",
+        reason: "the review round budget was exhausted",
+      }),
+      runVisibilityFor({ observable: false }),
+    );
+
+    expect(body).toMatch(/Observability/);
+    expect(body).toMatch(/no sandbox/i);
+  });
+
+  it("CONTROL: a caller that passes no visibility gets an unchanged comment", () => {
+    // The parameter is optional, so every existing caller keeps the comment it had.
+    const body = dodOutcomeComment(212, result({ ok: true, status: "done" }));
+
+    expect(body).not.toMatch(/Observability/);
   });
 });

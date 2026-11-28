@@ -167,7 +167,10 @@ import {
   attemptRecordingDecision,
   buildAttemptSummary,
 } from "../agent/lib/dark-factory/run-attempt-summary";
-import type { RunStatus } from "../agent/lib/dark-factory/run-history";
+import type { RunStatus, RunVisibility } from "../agent/lib/dark-factory/run-history";
+// #792 (R2 of #790): the visibility vocabulary's single definition. This file already imports run-history
+// twice, so a third import costs nothing and keeps the value import separate from the type imports.
+import { renderVisibilityLine, runVisibilityFor } from "../agent/lib/dark-factory/run-history";
 import { createUsageStore } from "../agent/lib/dark-factory/usage-store-provider";
 import {
   FINISHED_RUN_STATUSES,
@@ -275,6 +278,14 @@ type ActiveRun = {
   ledgerRecorded?: boolean;
   /** When this attempt began, for the row recorded when the ledger has none (#681). */
   startedAt?: string;
+  /**
+   * #792 (R2 of #790): when this run's sandbox became observable, and when the view was released.
+   *
+   * Both absent when the run never had a sandbox to look at. That is a MEASUREMENT rather than an absence -
+   * the report states `observed: false` rather than staying silent - which is why these are read as a pair.
+   */
+  observableAt?: string;
+  releasedAt?: string;
   runHistory: Parameters<typeof applyTerminalLifecycle>[0]["runHistory"];
   labelWriter?: Parameters<typeof applyTerminalLifecycle>[0]["labelWriter"];
 };
@@ -1364,6 +1375,13 @@ async function main(): Promise<void> {
     if (codingWorkspace.refusal !== undefined) {
       throw new Error(codingWorkspace.refusal);
     }
+    // #792 (R2 of #790): an ISOLATED provider means this run has a sandbox, and a sandbox is what R1's view
+    // reads. A non-isolated provider means there is nothing to look at, which the report states explicitly
+    // (`observed: false`) rather than leaving the field absent. Guarded, so a resumed run keeps the first
+    // time observability began rather than overwriting it with the resume.
+    if (activeRun !== null && codingProvider.isolated && activeRun.observableAt === undefined) {
+      activeRun.observableAt = new Date().toISOString();
+    }
 
     loopResult = await runCodingPhase(
       codingProvider,
@@ -1637,6 +1655,12 @@ async function main(): Promise<void> {
           }
         }
         return loopOutcome;
+      },
+      // #792 (R2 of #790): the phase owns the sandbox's lifetime, so its dispose is where the release is
+      // known. `runCodingPhase` guarantees this runs AFTER the dispose, so the report cannot claim the view
+      // ended while it was still live - and it fires on the throw path too.
+      () => {
+        if (activeRun !== null) activeRun.releasedAt = new Date().toISOString();
       },
     );
   } catch (error) {
@@ -1979,13 +2003,16 @@ export function filesToCommitFromRun(
 export function dodOutcomeComment(
   issueNum: number,
   dodResult: DefinitionOfDoneResult,
+  visibility?: RunVisibility,
 ): string {
   if (dodResult.ok && dodResult.pr) {
     return (
       `🤖 **Eve** (Dark Factory) — Story #${issueNum} Completed with Verified Traceability ✅\n\n` +
       `- **PR**: ${dodResult.pr.url}\n` +
       `- **Traceability Matrix**:\n\n${dodResult.traceabilityTable ?? "Verified"}\n` +
-      `- **Lifecycle**: \`df:done\``
+      // #792 (R2 of #790): what the run's observability was, stated in the comment a human reads.
+      (visibility === undefined ? "" : `${renderVisibilityLine(visibility)}\n`) +
+      `- **Lifecycle**: \`df:done\`` +
  +
       // #759: the lifecycle line said the work was finished and stopped there, leaving a reader to
       // guess whether anything was expected of them. The sign-off request says what is being asked and
@@ -2025,6 +2052,9 @@ export function dodOutcomeComment(
         `re-check.\n`
       : "") +
     (findings ? `\n**Outstanding findings**\n\n${findings}\n` : "") +
+    // #792 (R2 of #790): the not-done comment is where a reader looks for WHY, so it carries the
+    // observability line too - including when the answer is that there was nothing to look at.
+    (visibility === undefined ? "" : `\n${renderVisibilityLine(visibility)}\n`) +
     `\n- **Lifecycle**: \`${dodResult.status}\``
   );
 }
@@ -2267,7 +2297,13 @@ export async function runDefinitionOfDonePhase(
     args.repo.split("/")[0],
     args.repo.split("/")[1],
     args.issue,
-    dodOutcomeComment(args.issue, dodResult),
+    dodOutcomeComment(
+      args.issue,
+      dodResult,
+      // #792 (R2 of #790): the run's own observability, from the state the run kept - the same derivation
+      // the summary uses, so the ticket and the record cannot disagree.
+      activeRun === null ? undefined : runVisibilityOf(activeRun),
+    ),
   );
 
   return {
@@ -2532,6 +2568,7 @@ export async function runCodingPhase<T>(
   provider: SandboxProvider,
   workspaceDir: string,
   phase: (tools: WorkspaceTools, provider: SandboxProvider) => Promise<T>,
+  onReleased?: () => void,
 ): Promise<T> {
   const tools = provider.create(workspaceDir);
   try {
@@ -2541,6 +2578,10 @@ export async function runCodingPhase<T>(
     return await phase(tools, provider);
   } finally {
     await provider.dispose?.();
+    // #792 (R2 of #790): AFTER the dispose, never before - a release reported earlier would claim the view
+    // ended while the sandbox was still live. Called on both the return and the throw path, because this
+    // finally is what both of them pass through.
+    onReleased?.();
   }
 }
 
@@ -2682,6 +2723,20 @@ export function parksForHumanApproval(input: {
  * both entry paths can call it, and so its behavior is reachable from a test.
  */
 /**
+ * #792 (R2 of #790): the visibility block for a run, derived from the state the run kept.
+ *
+ * One definition for both readers - the persisted summary and the ticket comment - so the two cannot report
+ * different observability for the same run.
+ */
+export function runVisibilityOf(active: ActiveRun): RunVisibility {
+  return runVisibilityFor({
+    observable: active.observableAt !== undefined,
+    ...(active.observableAt === undefined ? {} : { observableAt: active.observableAt }),
+    ...(active.releasedAt === undefined ? {} : { releasedAt: active.releasedAt }),
+  });
+}
+
+/**
  * Record a run the LEDGER never minted (#681), so the history can see that it happened.
  *
  * A no-op when the ledger has a run for this attempt: that run is already the record, and writing a
@@ -2696,6 +2751,10 @@ export async function recordRunAttemptSummary(
   outcome: { status: RunStatus; completedAt: string; iterationCount?: number; prUrl?: string },
 ): Promise<void> {
   if (!active) return;
+  // #792 (R2 of #790): what this run's observability WAS, derived from the state this function already
+  // receives. A run that never had a sandbox reports `observed: false` - a measurement - rather than
+  // leaving the field absent, which is the state that reads as "never recorded".
+  const visibility = runVisibilityOf(active);
   // #681: the decision lives in a pure predicate so it can be asserted without a database. It fails
   // closed, and it refuses to pretend against a store that cannot persist.
   const decision = attemptRecordingDecision({
@@ -2731,6 +2790,7 @@ export async function recordRunAttemptSummary(
         ...(active.startedAt === undefined ? {} : { startedAt: active.startedAt }),
         ...(outcome.iterationCount === undefined ? {} : { iterationCount: outcome.iterationCount }),
         ...(outcome.prUrl === undefined ? {} : { prUrl: outcome.prUrl }),
+        visibility,
       });
       if (!updated.ok) {
         console.warn(
@@ -2759,6 +2819,7 @@ export async function recordRunAttemptSummary(
         ...(active.startedAt === undefined ? {} : { startedAt: active.startedAt }),
         ...(outcome.iterationCount === undefined ? {} : { iterationCount: outcome.iterationCount }),
         ...(outcome.prUrl === undefined ? {} : { prUrl: outcome.prUrl }),
+        visibility,
       }),
     );
     if (!result.ok) {
