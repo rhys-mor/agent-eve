@@ -1,6 +1,7 @@
 import { MAX_METRIC_COST_USD, MAX_METRIC_LATENCY_MS } from "./metrics";
 import type { CostGovernorRefusal } from "./cost-governor";
 import type { TripReason } from "./circuit-breaker";
+import type { VisibilityReason } from "./sandbox-events";
 
 export function normalizeRunDateRange(
   from: string | undefined,
@@ -92,6 +93,34 @@ export interface RunSummary {
    * mapping, so reassigning a repository cannot rewrite history.
    */
   tenantId?: string;
+}
+
+/**
+ * #792 (R2 of #790) - what a run's observability WAS.
+ *
+ * Present when the run MEASURED it. `observed: false` is a measurement - the run had no sandbox to look at -
+ * while an absent block means the run never measured it at all.
+ */
+export interface RunVisibility {
+  observed: boolean;
+  /** Present when observed: when the sandbox became observable. */
+  observableAt?: string;
+  /** Present when observability ended: when the view was released. */
+  releasedAt?: string;
+  /** The latest visibility fact: why it started, why it ended, or why it was never possible. */
+  reason: VisibilityReason;
+}
+
+/**
+ * Derive the visibility block from what the run actually did.
+ */
+export function runVisibilityFor(input: {
+  /** Whether the run ever had a sandbox to observe. */
+  observable: boolean;
+  observableAt?: string;
+  releasedAt?: string;
+}): RunVisibility {
+  throw new Error("not implemented");
 }
 
 /** Immutable, compact event record; no raw prompts or free-form issue content. */
