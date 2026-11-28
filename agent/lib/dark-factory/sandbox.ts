@@ -17,6 +17,16 @@ import type { WorkspaceTools } from "./developer-agent";
 
 export type SandboxDriver = "local" | "dry-run" | "opensandbox" | "refusing";
 
+/**
+ * #793 (R3 of #790) - whether this provider's sandbox can be observed, and where.
+ *
+ * A closed union, because the two answers demand different fixes: `observable: false` is the provider's OWN
+ * account of why there is nothing to look at, and the caller reports it rather than inferring one.
+ */
+export type SandboxObservation =
+  | { observable: true; address: string }
+  | { observable: false; reason: string };
+
 /** #354 — the outcome of a git operation executed INSIDE the sandbox. */
 export interface GitRunResult {
   exitCode: number;
@@ -40,6 +50,15 @@ export interface SandboxProvider {
    * `dry-run` and `refusing` are all NOT isolated — none of them executes anywhere else.
    */
   readonly isolated: boolean;
+  /**
+   * #793 (R3 of #790) — the address this provider's sandbox can be observed at, or why it cannot be.
+   *
+   * Optional, following `runGit?` and `dispose?`: ABSENT means the provider declares no observation
+   * capability, which the caller reports rather than treating as silence. A provider that cannot be observed
+   * says so here instead of looking observable and failing later — and the address is declared HERE, so the
+   * caller never has to know which vendor it is talking to.
+   */
+  observe?(): SandboxObservation;
   /** Build the tools for a workspace directory. `local` must reproduce existing behaviour exactly. */
   create(
     workspaceDir: string,
@@ -91,6 +110,11 @@ export function createRefusingSandboxProvider(reason: string): SandboxProvider {
     driver: "refusing",
     isolated: false,
     create: () => refusingTools(reason),
+    // #793: a refused sandbox has nothing to observe, and saying so is the point of the declaration.
+    observe: () => ({
+      observable: false,
+      reason: `the sandbox was refused (${reason}), so there is nothing to observe`,
+    }),
   };
 }
 
@@ -105,5 +129,10 @@ export function createDryRunSandboxProvider(): SandboxProvider {
     driver: "dry-run",
     isolated: false,
     create: () => refusingTools("dry-run performs no work (nothing was read, written or executed)"),
+    // #793: a dry run creates no sandbox, so there is nothing to observe - declared, not inferred.
+    observe: () => ({
+      observable: false,
+      reason: "a dry run performs no work, so there is no sandbox to observe",
+    }),
   };
 }

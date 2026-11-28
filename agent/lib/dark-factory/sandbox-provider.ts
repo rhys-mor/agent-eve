@@ -66,12 +66,19 @@ export interface SandboxEnv {
   DF_SANDBOX_DRIVER?: string | undefined;
   /** #282 (R3) — opt-in gate for the OpenSandbox credential proxy (vault-backed sandbox wiring). */
   DF_SANDBOX_VAULT_ENABLED?: string | undefined;
+  /**
+   * #793 (R3 of #790) — the address the resolved driver reaches its sandbox at. Passed through to the driver
+   * so its OBSERVATION declaration answers for THIS environment: a caller that supplies one gets an answer
+   * about it, rather than one about `process.env` behind its back.
+   */
+  DF_SANDBOX_ENDPOINT?: string | undefined;
 }
 
 export function createSandboxProvider(
   env: SandboxEnv = {
     DF_SANDBOX_DRIVER: process.env.DF_SANDBOX_DRIVER,
     DF_SANDBOX_VAULT_ENABLED: process.env.DF_SANDBOX_VAULT_ENABLED,
+    DF_SANDBOX_ENDPOINT: process.env.DF_SANDBOX_ENDPOINT,
   },
   _deps: {
     createSandbox?: typeof createLiveSandbox;
@@ -114,6 +121,9 @@ export function createSandboxProvider(
         DF_SANDBOX_EGRESS_GIT_HOST: process.env.DF_SANDBOX_EGRESS_GIT_HOST,
         DF_SANDBOX_WORKSPACE: process.env.DF_SANDBOX_WORKSPACE,
         DF_SANDBOX_VAULT_ENABLED: process.env.DF_SANDBOX_VAULT_ENABLED,
+        // #793: passed through so the driver's observation declaration answers for the environment the
+        // resolver was given, not for whatever `process.env` happens to hold.
+        DF_SANDBOX_ENDPOINT: env.DF_SANDBOX_ENDPOINT ?? process.env.DF_SANDBOX_ENDPOINT,
       },
       {
         createSandbox: _deps.createSandbox ?? createLiveSandbox,

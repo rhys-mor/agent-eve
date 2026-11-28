@@ -19,6 +19,8 @@
  * either. The view is served by the app the operator already has open.
  */
 
+import type { SandboxObservation } from "./sandbox";
+
 /** One entry in the workspace, as the sandbox's own directory listing reports it. */
 export interface WorkspaceEntry {
   path: string;
@@ -180,6 +182,9 @@ export interface SandboxViewSession {
 /** Why a view is not on offer. Each is a different sentence to the operator, so they are not flattened into one. */
 export type SandboxViewReason =
   | "not-local"
+  // #793 (R3 of #790): the provider's own account of why there is nothing to observe. Distinct from
+  // `not-local`, which says the sandbox is ELSEWHERE - the two demand different fixes.
+  | "not-observable"
   | "no-live-sandbox"
   | "unreachable"
   | "unreadable";
@@ -192,6 +197,12 @@ export interface OpenSandboxViewOptions {
   runId: string;
   env?: Record<string, string | undefined>;
   manager?: SandboxManagerLike;
+  /**
+   * #793 (R3 of #790) - the provider to ask whether (and where) this run's sandbox can be observed.
+   *
+   * Injected by a caller that already holds one, and by tests; otherwise the provider is resolved from `env`.
+   */
+  provider?: { observe?: () => SandboxObservation };
   connect?: (
     sandboxId: string,
     env: Record<string, string | undefined>,
@@ -269,23 +280,64 @@ export async function openSandboxView(
   options: OpenSandboxViewOptions,
 ): Promise<SandboxViewOpenResult> {
   const env = options.env ?? process.env;
-  const endpoint = env.DF_SANDBOX_ENDPOINT;
-  const where = (endpoint ?? "").trim() === "" ? "the driver default (127.0.0.1:8080)" : String(endpoint);
 
-  if (!isLocalSandboxEndpoint(endpoint)) {
+  // #793 (R3 of #790): the address is the PROVIDER's to declare. Asking it - rather than reading
+  // `DF_SANDBOX_ENDPOINT` here - is what lets a second provider be observed without the caller changing
+  // (epic #790's AC2), and it is how a provider that cannot be observed gets to SAY so (AC6) instead of
+  // looking observable and failing later.
+  let observation: SandboxObservation | undefined;
+  try {
+    observation = options.provider
+      ? options.provider.observe?.()
+      : // Lazy, like the SDK imports below: serving a refusal must not pull the driver in.
+        (await import("./sandbox-provider")).createSandboxProvider(env).observe?.();
+  } catch (error) {
+    // `createSandboxProvider` refuses an unsupported driver and a vault/driver mismatch BEFORE returning. The
+    // view ANSWERS: a configuration mistake is a sentence for the operator, not a 500.
+    return {
+      ok: false,
+      reason: "not-observable",
+      message: `This run's sandbox provider could not be resolved: ${messageOf(error)}`,
+    };
+  }
+
+  if (observation === undefined) {
+    return {
+      ok: false,
+      reason: "not-observable",
+      message:
+        "This run's sandbox provider declares no observation capability, so there is nothing to view.",
+    };
+  }
+
+  if (!observation.observable) {
+    return {
+      ok: false,
+      reason: "not-observable",
+      message: `This run's sandbox cannot be observed: ${observation.reason}.`,
+    };
+  }
+
+  const address = observation.address;
+
+  if (!isLocalSandboxEndpoint(address)) {
     return {
       ok: false,
       reason: "not-local",
-      message: `This run's sandbox is reached at ${where}, which is not this machine. A local sandbox view is offered for local runs only.`,
+      message: `This run's sandbox is reached at ${address}, which is not this machine. A local sandbox view is offered for local runs only.`,
     };
   }
+
+  // The address the provider DECLARED is the one the view connects to, so the declaration is not merely
+  // advisory: what the provider says and what the view reaches cannot disagree.
+  const targetEnv = { ...env, DF_SANDBOX_ENDPOINT: address };
 
   const configured = (env.DF_SANDBOX_WORKSPACE ?? "").trim();
   const workspace = configured === "" ? DEFAULT_VIEW_WORKSPACE : configured;
 
   let sandboxId: string | undefined;
   try {
-    const manager = options.manager ?? (await defaultSandboxManager(env));
+    const manager = options.manager ?? (await defaultSandboxManager(targetEnv));
     const listed = await manager.listSandboxInfos({
       metadata: { run: options.runId },
       states: ["Running"],
@@ -295,7 +347,7 @@ export async function openSandboxView(
     return {
       ok: false,
       reason: "unreachable",
-      message: `The sandbox server at ${where} did not answer: ${messageOf(error)}`,
+      message: `The sandbox server at ${address} did not answer: ${messageOf(error)}`,
     };
   }
 
@@ -308,7 +360,7 @@ export async function openSandboxView(
   }
 
   try {
-    const client = await (options.connect ?? defaultSandboxConnect)(sandboxId, env);
+    const client = await (options.connect ?? defaultSandboxConnect)(sandboxId, targetEnv);
     return {
       ok: true,
       session: {

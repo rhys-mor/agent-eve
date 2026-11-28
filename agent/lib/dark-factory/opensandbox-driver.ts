@@ -113,6 +113,12 @@ export interface OpenSandboxDriverEnv {
   DF_SANDBOX_WORKSPACE?: string | undefined;
   /** #282 (R3) — opt-in gate for the OpenSandbox credential proxy. Unset/blank = today's behaviour. */
   DF_SANDBOX_VAULT_ENABLED?: string | undefined;
+  /**
+   * #793 (R3 of #790) — the address this driver reaches its sandbox at. Carried so the OBSERVATION
+   * declaration answers for the environment the provider was built from, rather than reaching past it to
+   * `process.env` and disagreeing with the caller that supplied one.
+   */
+  DF_SANDBOX_ENDPOINT?: string | undefined;
 }
 
 export const DEFAULT_SANDBOX_WORKSPACE = "/workspace";
@@ -253,10 +259,22 @@ export function matchesPattern(pattern: string, name: string): boolean {
  * casts below map that richness down to what this driver uses, rather than widening our interface.
  */
 /** Builds the lifecycle-API connection config from the environment. Shared by the live driver and the reaper. */
+/**
+ * #793 (R3 of #790) - the address this driver reaches its sandbox at.
+ *
+ * One definition, used by BOTH the connection config and the observation declaration, so what the driver SAYS
+ * about its sandbox and where it actually connects cannot disagree.
+ */
+export function sandboxObservationAddress(
+  env: Record<string, string | undefined> = process.env,
+): string {
+  return (env.DF_SANDBOX_ENDPOINT ?? "127.0.0.1:8080").trim();
+}
+
 export function sandboxConnectionConfig(
   env: Record<string, string | undefined> = process.env,
 ): ConnectionConfig {
-  const domain = (env.DF_SANDBOX_ENDPOINT ?? "127.0.0.1:8080").trim();
+  const domain = sandboxObservationAddress(env);
   const protocol = (env.DF_SANDBOX_PROTOCOL ?? "http").trim();
   const apiKey = (env.OPEN_SANDBOX_API_KEY ?? "").trim();
   const requestTimeoutSeconds = Number.parseInt(
@@ -464,6 +482,9 @@ export function createOpenSandboxProvider(
   return {
     driver: "opensandbox",
     isolated: true,
+    // #793 (R3 of #790): the vendor declares its OWN address, from the same source the connection config
+    // reads (`sandboxConnectionConfig()` above), so the declaration and the connection cannot disagree.
+    observe: () => ({ observable: true, address: sandboxObservationAddress({ ...env }) }),
     ...gitCapability,
     create: (
 
