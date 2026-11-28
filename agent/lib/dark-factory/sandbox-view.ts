@@ -263,6 +263,18 @@ export function isViewableSandboxAddress(
   return allowedHosts.includes(hostOf(address).toLowerCase());
 }
 
+/**
+ * #794 (R4b of #790) - the credential VALUES this view must never serve.
+ */
+export function credentialValues(env: Record<string, string | undefined>): string[] {
+  throw new Error("not implemented");
+}
+
+/** Remove every configured credential value from a message the view is about to serve. */
+export function redactCredentials(text: string, values: readonly string[]): string {
+  throw new Error("not implemented");
+}
+
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
