@@ -152,3 +152,4 @@ changes, write a new one that supersedes it.
 | [0096](0096-the-dark-factory-is-operator-only.md)                        | The dark factory is operator-only, and fails closed                                                 | Accepted           |
 | [0097](0097-a-conflicting-create-returns-the-existing-resource.md)       | A conflicting create returns the existing resource                                                  | Accepted           |
 | [0098](0098-a-delivered-issue-is-terminal.md)                            | A delivered issue is terminal, and asks for sign-off                                                | Accepted           |
+| [0099](0099-a-sandbox-view-reads-and-exposes-nothing.md)                 | A sandbox view reads the workspace, and exposes nothing                                             | Accepted           |
