@@ -35,6 +35,9 @@ function input(
     driver: "opensandbox",
     sandboxWorkspace: SANDBOX,
     hostWorkspace: HOST,
+    // The vault path is what lets the sandbox RECEIVE the repository; an isolated provider without it
+    // cannot prepare a checkout, which is its own refusal case below.
+    canPrepareCheckout: true,
     ...over,
   };
 }
@@ -81,6 +84,29 @@ describe("#803 AC1 - the resolved driver and the workspace cannot disagree", () 
 
     expect(decision.refusal).toBeUndefined();
     expect(decision.workspace).toBe(HOST);
+  });
+
+  it("REFUSES an isolated provider that cannot prepare a checkout, naming the variable", () => {
+    // Measured end to end (WebFeedPOC#282): the repository reaches the sandbox because the VAULT path
+    // gives the provider `runGit`, and the runner prepares the checkout only `if (sandboxProvider.runGit)`.
+    // An isolated provider WITHOUT it has no way to get the repo in at all, so the agent would edit an
+    // empty /workspace - refuse rather than hand it one. This is the combination an unconfigured local
+    // run lands in once isolation is the default, so it must be the loud case, not the silent one.
+    const decision = decideCodingWorkspace(input({ isolated: true, canPrepareCheckout: false }));
+
+    expect(decision.refusal).toBeDefined();
+    expect(decision.refusal).toMatch(/DF_SANDBOX_VAULT_ENABLED/);
+    expect(decision.refusal).toMatch(/checkout|repository/i);
+    expect(decision.workspace).not.toBe(HOST);
+  });
+
+  it("CONTROL: an isolated provider that CAN prepare a checkout proceeds into the sandbox", () => {
+    // Without this the refusal above would be satisfied by an implementation that refused every isolated
+    // run - including the vault configuration that was proven to work on the live harness.
+    const decision = decideCodingWorkspace(input({ isolated: true, canPrepareCheckout: true }));
+
+    expect(decision.refusal).toBeUndefined();
+    expect(decision.workspace).toBe(SANDBOX);
   });
 });
 
