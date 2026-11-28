@@ -154,3 +154,4 @@ changes, write a new one that supersedes it.
 | [0098](0098-a-delivered-issue-is-terminal.md)                            | A delivered issue is terminal, and asks for sign-off                                                | Accepted           |
 | [0099](0099-a-sandbox-view-reads-and-exposes-nothing.md)                 | A sandbox view reads the workspace, and exposes nothing                                             | Accepted           |
 | [0100](0100-isolation-is-decided-by-the-resolved-provider.md)            | Isolation is decided by the resolved provider, not by a driver string                               | Accepted           |
+| [0101](0101-a-run-reports-its-own-observability.md)                      | A run reports its own observability, through the surface that already carries sandbox events        | Accepted           |

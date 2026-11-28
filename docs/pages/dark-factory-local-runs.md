@@ -286,6 +286,27 @@ The endpoint it reads has to be the one the run used. If `FORWARD_PORT` (default
 name different ports, the console reports the sandbox as unreachable rather than showing you an empty workspace -
 which is the honest answer, and the one that tells you the port-forward is what to check.
 
+### What the run reports about observability (#790 R2)
+
+The view above is per-request: it appears while the sandbox is alive, and it is gone when the run ends. R2 makes the
+run **record** what was observable, so a reader afterwards can tell *"nobody could look"* from *"nothing was written
+down"* - two states that were previously the same silence.
+
+Three places carry it:
+
+| where                    | what it says                                                                                     |
+|:-------------------------|:-------------------------------------------------------------------------------------------------|
+| the run's record         | a `visibility` block: whether it was observable, when that began, and when the view was released |
+| the ticket comment       | one `**Observability**` line, in the completed comment and the not-done one alike                |
+| the sandbox event stream | an `observe` event, under the same contract as the provisioning steps                            |
+
+A run on the `local` or `dry-run` driver has no sandbox, so it reports `observed: false` rather than staying silent.
+That is deliberate, and it follows the convention the record already documents: *absent unless actually measured*.
+"There was nothing to look at" is a measurement worth keeping; an omitted field would not be.
+
+The run's observability is the **coding phase's** sandbox. The Definition of Done's fix pass opens its own (#718,
+ADR 0093), and that one is not what the view reads.
+
 ### Tearing down (#553 AC5)
 
 ```bash
