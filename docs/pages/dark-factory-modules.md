@@ -847,6 +847,14 @@ an unknown value refuses at startup before any side effect.
 
 **Source:** [`agent/lib/dark-factory/sandbox-provider.ts`](../../agent/lib/dark-factory/sandbox-provider.ts)
 
+## sandbox-view
+
+Reads a local sandbox's workspace for the read-only view, filtering credential-bearing paths. Read-only by
+construction - the reader type accepts only listDirectory and readFile, so there is no write path to reach - and
+it opens no listener of its own.
+
+**Source:** [`agent/lib/dark-factory/sandbox-view.ts`](../../agent/lib/dark-factory/sandbox-view.ts)
+
 ## self-improve-state
 
 Dark Factory — self-improvement PERSISTENCE adapters (#146, R4b). `self-improve.ts` deliberately imports no store: the controller is storage-agnostic, and this module is the one place that binds the loop to the existing `StateStore` seam (#134). Two things need durability: - the CADENCE WATERMARK — when a cycle last ran, so the caller's scheduler can ask "is a cycle due?" without a long-lived timer. - OPERATOR DECISIONS — a pre-armed human allow/deny for a (surface, kind) pair, which `operatorGateFromStore` turns into the `OperatorGate` the controller already consumes. Both use a single key holding a JSON value, because `StateStore` exposes only `save(key, value)` / `get(key)` — there is no key enumeration, so a list of decisions is stored as an array and upserted in place.
