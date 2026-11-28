@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { runVisibilityFor } from "../../agent/lib/dark-factory/run-history";
+import { renderVisibilityLine, runVisibilityFor } from "../../agent/lib/dark-factory/run-history";
 
 /**
  * #792 (R2 of #790) - the run report says what was observable.
@@ -59,5 +59,46 @@ describe("#792 - what the run report says about observability", () => {
     // The reason is derived from the facts, so this pairing is unrepresentable rather than merely discouraged.
     const visibility = runVisibilityFor({ observable: true, observableAt: "2026-11-28T10:00:00.000Z" });
     expect(visibility.reason === "run-finished").toBe(visibility.releasedAt !== undefined);
+  });
+});
+
+describe("#792 - the line a reader is shown", () => {
+  it("says the run had no sandbox to look at, rather than nothing at all", () => {
+    const line = renderVisibilityLine(runVisibilityFor({ observable: false }));
+
+    expect(line).toMatch(/no sandbox/i);
+  });
+
+  it("reports a live sandbox as observable", () => {
+    const line = renderVisibilityLine(
+      runVisibilityFor({ observable: true, observableAt: "2026-11-28T10:00:00.000Z" }),
+    );
+
+    expect(line).toMatch(/observable/i);
+    expect(line).toContain("2026-11-28T10:00:00.000Z");
+    expect(line).not.toMatch(/released/i);
+  });
+
+  it("reports the release with the time it happened", () => {
+    const line = renderVisibilityLine(
+      runVisibilityFor({
+        observable: true,
+        observableAt: "2026-11-28T10:00:00.000Z",
+        releasedAt: "2026-11-28T10:07:30.000Z",
+      }),
+    );
+
+    expect(line).toMatch(/released/i);
+    expect(line).toContain("2026-11-28T10:07:30.000Z");
+  });
+
+  it("CONTROL: the never-observable line is not the same as a live one", () => {
+    // Without this, a renderer that returned one sentence for everything would satisfy the cases above.
+    const never = renderVisibilityLine(runVisibilityFor({ observable: false }));
+    const live = renderVisibilityLine(
+      runVisibilityFor({ observable: true, observableAt: "2026-11-28T10:00:00.000Z" }),
+    );
+
+    expect(never).not.toBe(live);
   });
 });

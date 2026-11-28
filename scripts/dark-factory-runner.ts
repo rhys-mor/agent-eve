@@ -167,7 +167,7 @@ import {
   attemptRecordingDecision,
   buildAttemptSummary,
 } from "../agent/lib/dark-factory/run-attempt-summary";
-import type { RunStatus } from "../agent/lib/dark-factory/run-history";
+import type { RunStatus, RunVisibility } from "../agent/lib/dark-factory/run-history";
 // #792 (R2 of #790): the visibility vocabulary's single definition. This file already imports run-history
 // twice, so a third import costs nothing and keeps the value import separate from the type imports.
 import { runVisibilityFor } from "../agent/lib/dark-factory/run-history";
@@ -2003,6 +2003,7 @@ export function filesToCommitFromRun(
 export function dodOutcomeComment(
   issueNum: number,
   dodResult: DefinitionOfDoneResult,
+  visibility?: RunVisibility,
 ): string {
   if (dodResult.ok && dodResult.pr) {
     return (

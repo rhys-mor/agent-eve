@@ -141,6 +141,16 @@ export function runVisibilityFor(input: {
   };
 }
 
+/**
+ * The line a run's report shows for its observability (#792, R2 of #790).
+ *
+ * Rendered from the block rather than assembled at each call site, so the ticket comment, the summary and any
+ * later reader all say the same thing.
+ */
+export function renderVisibilityLine(visibility: RunVisibility): string {
+  throw new Error("not implemented");
+}
+
 /** Immutable, compact event record; no raw prompts or free-form issue content. */
 export interface RunEvent {
   /** Stable caller-generated idempotency identity for this lifecycle transition. */
