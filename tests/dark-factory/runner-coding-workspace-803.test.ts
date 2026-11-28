@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { decideCodingWorkspace } from "../../scripts/dark-factory-runner";
+import { resolveSandboxDriverName } from "../../agent/lib/dark-factory/sandbox-provider";
 
 /**
  * #803 — where the Developer Agent's code executes is decided by the RESOLVED provider.
@@ -95,5 +96,24 @@ describe("#803 AC2 - the reproduction is pinned, not narrated", () => {
     // the RED run. A guard a declaration can satisfy proves nothing about the wiring.
     expect(SOURCE).toMatch(/const codingWorkspace = decideCodingWorkspace\(\{/);
     expect(SOURCE).toMatch(/runCodingPhase\(\s*codingProvider,\s*codingWorkspace\.workspace,/);
+  });
+});
+
+describe("#803 AC3 - the raw driver string is not the question anywhere", () => {
+  it("names the driver through the resolver rather than comparing the environment", () => {
+    // Two sites did this: the orphan-reaper gate and the vault-path gate. Both skipped their check when
+    // the driver was merely unset - which resolves to opensandbox, i.e. a real sandbox provider.
+    expect(SOURCE).not.toMatch(
+      /\(process\.env\.DF_SANDBOX_DRIVER \?\? ""\)\.trim\(\) === "opensandbox"/,
+    );
+    expect(SOURCE).toMatch(/resolveSandboxDriverName\(\) === "opensandbox"/);
+  });
+
+  it("resolves an unset or blank driver to opensandbox, and passes anything else through", () => {
+    expect(resolveSandboxDriverName({})).toBe("opensandbox");
+    expect(resolveSandboxDriverName({ DF_SANDBOX_DRIVER: "   " })).toBe("opensandbox");
+    expect(resolveSandboxDriverName({ DF_SANDBOX_DRIVER: "opensandbox" })).toBe("opensandbox");
+    expect(resolveSandboxDriverName({ DF_SANDBOX_DRIVER: " local " })).toBe("local");
+    expect(resolveSandboxDriverName({ DF_SANDBOX_DRIVER: "dry-run" })).toBe("dry-run");
   });
 });

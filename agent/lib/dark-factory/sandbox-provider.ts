@@ -34,6 +34,21 @@ export const SUPPORTED_SANDBOX_DRIVERS = [
   "opensandbox",
 ] as const;
 
+/**
+ * The driver NAME an environment resolves to, before any provider is constructed.
+ *
+ * Exported because more than one caller has to answer the same question the resolver answers, and NONE of
+ * them may restate the default: an unset `DF_SANDBOX_DRIVER` resolves to `opensandbox` (#620), so a raw
+ * env comparison silently skips the guard it was written to apply. That is #803: the orphan-reaper gate
+ * and the local-run preflight both skipped their checks for a run that never named a driver.
+ */
+export function resolveSandboxDriverName(env: SandboxEnv = {
+  DF_SANDBOX_DRIVER: process.env.DF_SANDBOX_DRIVER,
+  DF_SANDBOX_VAULT_ENABLED: process.env.DF_SANDBOX_VAULT_ENABLED,
+}): string {
+  throw new Error("not implemented");
+}
+
 export class SandboxConfigError extends Error {
   constructor(message: string) {
     super(message);
