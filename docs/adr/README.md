@@ -156,3 +156,4 @@ changes, write a new one that supersedes it.
 | [0100](0100-isolation-is-decided-by-the-resolved-provider.md)            | Isolation is decided by the resolved provider, not by a driver string                               | Accepted           |
 | [0101](0101-a-run-reports-its-own-observability.md)                      | A run reports its own observability, through the surface that already carries sandbox events        | Accepted           |
 | [0102](0102-observation-is-declared-by-the-provider.md)                  | Observation is declared by the provider, not assumed by the caller                                  | Accepted           |
+| [0103](0103-reaching-a-sandbox-that-is-not-here-is-an-explicit-act.md)   | Reaching a sandbox that is not on this machine is an explicit act                                   | Accepted           |
