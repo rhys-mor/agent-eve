@@ -90,6 +90,10 @@ describe("#803 AC2 - the reproduction is pinned, not narrated", () => {
   });
 
   it("wires the decision into the coding phase", () => {
-    expect(SOURCE).toMatch(/decideCodingWorkspace\(/);
+    // Anchored on the CALL SITE rather than the bare identifier: `decideCodingWorkspace(` alone is
+    // satisfied by the function's own declaration, which is exactly how this guard passed VACUOUSLY in
+    // the RED run. A guard a declaration can satisfy proves nothing about the wiring.
+    expect(SOURCE).toMatch(/const codingWorkspace = decideCodingWorkspace\(\{/);
+    expect(SOURCE).toMatch(/runCodingPhase\(\s*codingProvider,\s*codingWorkspace\.workspace,/);
   });
 });

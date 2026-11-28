@@ -31,8 +31,12 @@ describe("#280/#281 runner sandbox wiring (source guard)", () => {
     // removed the guard's teeth, since a THIRD, unowned create site is the thing that leaks.
     const calls = source.match(/createSandboxProvider\(/g) ?? [];
     expect(calls).toHaveLength(2);
-    // The coding phase's provider is created and disposed by its lifecycle owner...
-    expect(source).toMatch(/runCodingPhase\(\s*createSandboxProvider\(/);
+    // The coding phase's provider is created and disposed by its lifecycle owner. #803 resolves it into
+    // a variable FIRST so the workspace can be decided by what the provider IS rather than by the vault
+    // flag; the property this guards is unchanged - the factory still feeds the lifecycle owner rather
+    // than the phase building its own tools.
+    expect(source).toMatch(/const codingProvider = createSandboxProvider\(/);
+    expect(source).toMatch(/runCodingPhase\(\s*codingProvider,/);
     expect(source).toMatch(/provider\.dispose\?\.\(\)/);
     // ...and the fix pass disposes the one it opens, through the port the module calls on every path.
     expect(source).toMatch(/closeWorkspace:[\s\S]{0,400}?dispose/);

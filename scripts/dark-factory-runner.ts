@@ -1329,22 +1329,36 @@ async function main(): Promise<void> {
   // and the pull request body can link to it.
   let planArtifactPath: string | undefined;
   try {
+    // #803: the provider is resolved into a variable FIRST, because the workspace it is handed must be
+    // decided by what the provider actually IS - not by the vault flag, which is only about credential
+    // wiring. `codingWorkspace.refusal` is the fail-closed path: refuse, never the host tree.
+    const codingProvider = createSandboxProvider(
+      undefined,
+      vaultPath
+        ? {
+            gitPushCredential: {
+              host: gitHost,
+              // Narrow on purpose: this repo's push endpoint only.
+              path: `/${repoOwner}/${repoName}.git*`,
+              token,
+            },
+          }
+        : undefined,
+      runId,
+    );
+    const codingWorkspace = decideCodingWorkspace({
+      isolated: codingProvider.isolated,
+      driver: codingProvider.driver,
+      sandboxWorkspace,
+      hostWorkspace: process.cwd(),
+    });
+    if (codingWorkspace.refusal !== undefined) {
+      throw new Error(codingWorkspace.refusal);
+    }
+
     loopResult = await runCodingPhase(
-      createSandboxProvider(
-        undefined,
-        vaultPath
-          ? {
-              gitPushCredential: {
-                host: gitHost,
-                // Narrow on purpose: this repo's push endpoint only.
-                path: `/${repoOwner}/${repoName}.git*`,
-                token,
-              },
-            }
-          : undefined,
-        runId,
-      ),
-      vaultPath ? sandboxWorkspace : process.cwd(),
+      codingProvider,
+      codingWorkspace.workspace,
       async (workspaceTools, sandboxProvider) => {
         // BEFORE the loop writes anything: `git clone` refuses a non-empty target directory.
         if (sandboxProvider.runGit) {
@@ -2464,7 +2478,24 @@ export function decideCodingWorkspace(input: {
   sandboxWorkspace: string;
   hostWorkspace: string;
 }): { workspace: string; refusal?: string } {
-  throw new Error("not implemented");
+  if (input.isolated) return { workspace: input.sandboxWorkspace };
+
+  // `local` and `dry-run` are the explicit, NAMED opt-outs: the operator asked for this filesystem by
+  // name, so the host tree is the answer they asked for. Every other non-isolated shape refuses -
+  // "refuse, never the host" is the posture `amm-scan-runner.ts` already takes for the same question.
+  if (input.driver === "local" || input.driver === "dry-run") {
+    return { workspace: input.hostWorkspace };
+  }
+
+  return {
+    // The SANDBOX path even here, deliberately: a caller that ignored the refusal must not be left
+    // aimed at the host tree, which is the whole defect this decision exists to remove.
+    workspace: input.sandboxWorkspace,
+    refusal:
+      `the resolved sandbox driver '${input.driver}' is not isolated, so the Developer Agent's code ` +
+      `cannot execute there. Set DF_SANDBOX_DRIVER=opensandbox with DF_SANDBOX_ENDPOINT so the run ` +
+      `executes in a sandbox, or name DF_SANDBOX_DRIVER=local to accept the host tree explicitly.`,
+  };
 }
 
 export async function runCodingPhase<T>(
