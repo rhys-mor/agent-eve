@@ -1357,6 +1357,9 @@ async function main(): Promise<void> {
       driver: codingProvider.driver,
       sandboxWorkspace,
       hostWorkspace: process.cwd(),
+      // `runGit` is what puts the repository INSIDE the sandbox (#354: vault path only), and it is the
+      // only preparation the phase does - so an isolated provider without it has no checkout to edit.
+      canPrepareCheckout: typeof codingProvider.runGit === "function",
     });
     if (codingWorkspace.refusal !== undefined) {
       throw new Error(codingWorkspace.refusal);
@@ -2483,8 +2486,29 @@ export function decideCodingWorkspace(input: {
   driver: string;
   sandboxWorkspace: string;
   hostWorkspace: string;
+  /**
+   * Whether the provider can put a checkout INSIDE the sandbox. The vault path is what gives it `runGit`,
+   * and the runner prepares the repository only when that is present.
+   */
+  canPrepareCheckout: boolean;
 }): { workspace: string; refusal?: string } {
-  if (input.isolated) return { workspace: input.sandboxWorkspace };
+  if (input.isolated) {
+    // Measured end to end on the live harness (WebFeedPOC#282): the repository reaches the sandbox only
+    // because the vault path supplies `runGit`. Isolated WITHOUT it is not a run that works in isolation -
+    // it is a run that edits an empty `/workspace` - so it refuses instead, which is also the combination
+    // an unconfigured local run now lands in.
+    if (!input.canPrepareCheckout) {
+      return {
+        workspace: input.sandboxWorkspace,
+        refusal:
+          `the resolved provider '${input.driver}' is isolated but cannot prepare a checkout inside the ` +
+          `sandbox, so the Developer Agent would edit an empty workspace. Set DF_SANDBOX_VAULT_ENABLED ` +
+          `(with DF_SANDBOX_EGRESS_GIT_HOST) so the repository is cloned in, or name ` +
+          `DF_SANDBOX_DRIVER=local to work on this filesystem explicitly.`,
+      };
+    }
+    return { workspace: input.sandboxWorkspace };
+  }
 
   // `local` and `dry-run` are the explicit, NAMED opt-outs: the operator asked for this filesystem by
   // name, so the host tree is the answer they asked for. Every other non-isolated shape refuses -
