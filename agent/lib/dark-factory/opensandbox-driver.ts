@@ -89,6 +89,13 @@ export interface SandboxCreateSpec {
   credentialProxy?: { enabled: true } | undefined;
   /** Run-scoped label so orphans can be reaped by run id (T5b/B4). Optional for non-run contexts. */
   metadata?: Record<string, string> | undefined;
+  /**
+   * #823 — when set, the sandbox is created with `secureAccess: true`, so the SERVER issues an endpoint
+   * that requires secure-access headers (the OSEP-0011 signed route token the SDK then carries; see #822).
+   * OMITTED unless the operator opted in, so a gateway-mode deployment can secure its endpoints without
+   * changing the default (non-gateway) create.
+   */
+  secureAccess?: boolean | undefined;
 }
 
 export interface OpenSandboxDriverDeps {
@@ -119,6 +126,8 @@ export interface OpenSandboxDriverEnv {
    * `process.env` and disagreeing with the caller that supplied one.
    */
   DF_SANDBOX_ENDPOINT?: string | undefined;
+  /** #823 — opt-in gate: create sandboxes with `secureAccess: true` (gateway-mode secured endpoints). Off when unset/blank. */
+  DF_SANDBOX_SECURE_ACCESS?: string | undefined;
 }
 
 export const DEFAULT_SANDBOX_WORKSPACE = "/workspace";
@@ -311,6 +320,8 @@ export async function createLiveSandbox(
     // #282 (R3): only present when the operator opted in; the SDK's default is off.
     ...(spec.credentialProxy ? { credentialProxy: spec.credentialProxy } : {}),
     ...(spec.metadata ? { metadata: spec.metadata } : {}),
+    // #823: only present when the operator opted in; the SDK's default is false.
+    ...(spec.secureAccess ? { secureAccess: true } : {}),
   };
   // The SDK types rules as open records and accepts more than this driver sets; the assertion maps our
   // structural subset onto its richer type without widening what we actually send.
@@ -381,6 +392,7 @@ export function createOpenSandboxProvider(
     DF_SANDBOX_EGRESS_GIT_HOST: process.env.DF_SANDBOX_EGRESS_GIT_HOST,
     DF_SANDBOX_WORKSPACE: process.env.DF_SANDBOX_WORKSPACE,
     DF_SANDBOX_VAULT_ENABLED: process.env.DF_SANDBOX_VAULT_ENABLED,
+    DF_SANDBOX_SECURE_ACCESS: process.env.DF_SANDBOX_SECURE_ACCESS,
   },
   deps: OpenSandboxDriverDeps,
 ): SandboxProvider {
@@ -393,6 +405,9 @@ export function createOpenSandboxProvider(
   const credentialProxy = vaultEnabled(env)
     ? ({ enabled: true } as const)
     : undefined;
+  // #823 — opt-in: create sandboxes with `secureAccess: true` so a gateway-mode server issues a secured
+  // endpoint. Unset/blank = off, so the default create is unchanged.
+  const secureAccess = (env.DF_SANDBOX_SECURE_ACCESS ?? "").trim().length > 0;
   let pending: Promise<SandboxHandle> | undefined;
   let disposed = false;
 
@@ -413,6 +428,7 @@ export function createOpenSandboxProvider(
         networkPolicy,
         ...(credentialProxy ? { credentialProxy } : {}),
         ...(deps.metadata ? { metadata: deps.metadata } : {}),
+        ...(secureAccess ? { secureAccess: true } : {}),
       });
       const credential = deps.gitPushCredential;
       if (credential) {
