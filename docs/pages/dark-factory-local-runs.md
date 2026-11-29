@@ -637,6 +637,16 @@ compensates for the omission without solving it.
 **Fix:** enable the gateway in values and let the chart generate the block, so the config is
 stated in one place.
 
+### Reaching a sandbox through the gateway needs a signed route token, not a static key
+
+The ingress gateway (`opensandbox-ingress-gateway`) authenticates with an HMAC-SHA256 **signing key ring**
+(`--secure-access-keys`): it verifies a signed route token against the `[ingress.secure_access]` key the
+lifecycle server issues. It is **not** a static bearer credential - a path request returns `404 Not Found`
+with or without an `x-sandbox-gateway-key` header, and the SDK signs nothing client-side. Do **not** wire the
+`secure_access` value as a connection header: that would both fail to authenticate and transmit the
+verification key itself. The value is read only so the view's credential redaction can cover it.
+Authenticated gateway reach (a server-issued signed route token) is tracked under #794 R4b-ii.
+
 ### Cold start takes about twelve minutes
 
 Not a fault, but worth knowing before assuming something has hung: nearly all of it is image
