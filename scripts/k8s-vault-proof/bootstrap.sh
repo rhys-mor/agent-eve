@@ -206,7 +206,7 @@ echo "config for helm: $CONFIG_TOML"
 # serves the sandbox data plane end to end. Off by default.
 #
 # A NodePort pair was the FIRST attempt and cannot work here: minikube's node IP lives inside Docker
-# Desktop's VM, `curl` to it times out, and minikube's own `service --url` answers on 127.0.0.1 - the very
+# Desktop's VM, an HTTP request to it times out, and minikube's own `service --url` answers on 127.0.0.1 - the very
 # loopback the proof exists to avoid. Hence an address this host owns, served by a forward.
 GATEWAY_HOST="${GATEWAY_HOST:-opensandbox.example.com}"
 EXPOSE_HOST="${DF_SANDBOX_EXPOSE:-}"
