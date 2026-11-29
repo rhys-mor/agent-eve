@@ -25,6 +25,10 @@
 #   MINIKUBE/HELM  explicit binaries; PATH is tried first, this is the fallback
 #   NS_CP/NS_SB    control-plane and sandbox namespaces
 #   FORWARD_PORT   the port the vault proof uses
+#   DF_SANDBOX_EXPOSE  a NON-LOOPBACK address of THIS host (e.g. 192.168.0.131) to announce as the
+#                      sandbox gateway's address (#668 R4b-ii). Reach it by binding the port-forwards
+#                      to it - the commands are printed at the end. Off by default: the chart's
+#                      unresolvable host is kept and nothing widens.
 #
 # This is operator-run dev tooling; it is not part of the CI trust boundary. Windows only:
 # helm/kubectl/minikube are native Windows binaries and do NOT translate MSYS paths, so every
@@ -194,12 +198,31 @@ CONFIG_TOML="$(cygpath -m "$CONFIG_FILE" 2>/dev/null || echo "$CONFIG_FILE")"
 # than no detector, so it is gone.)
 kubectl -n "$NS_CP" delete configmap opensandbox-server-config --ignore-not-found
 echo "config for helm: $CONFIG_TOML"
+
+# --- 4b. OPT-IN reachable address (#668 R4b-ii) -----------------------------
+# The gateway is a ClusterIP and the server announces a host that does not resolve, so no client is ever
+# sent through the gateway and its authentication is never exercised. DF_SANDBOX_EXPOSE=<a non-loopback
+# address of THIS host> makes the server announce that address, so a host-side port-forward bound to it
+# serves the sandbox data plane end to end. Off by default.
+#
+# A NodePort pair was the FIRST attempt and cannot work here: minikube's node IP lives inside Docker
+# Desktop's VM, an HTTP request to it times out, and minikube's own `service --url` answers on 127.0.0.1 - the very
+# loopback the proof exists to avoid. Hence an address this host owns, served by a forward.
+GATEWAY_HOST="${GATEWAY_HOST:-opensandbox.example.com}"
+EXPOSE_HOST="${DF_SANDBOX_EXPOSE:-}"
+if [ -n "$EXPOSE_HOST" ]; then
+  SERVER_FORWARD_PORT="${SERVER_FORWARD_PORT:-30080}"
+  GATEWAY_FORWARD_PORT="${GATEWAY_FORWARD_PORT:-30081}"
+  GATEWAY_HOST="${EXPOSE_HOST}:${GATEWAY_FORWARD_PORT}"
+  echo "reach requested: announce ${GATEWAY_HOST} (server forward port ${SERVER_FORWARD_PORT})"
+fi
+
 cd "$CHART_DIR"
 "$HELM" dependency build
 "$HELM" upgrade --install opensandbox . -n "$NS_CP" --create-namespace \
   "${CONTEXT_ARGS[@]}" \
   --set opensandbox-server.server.gateway.enabled=true \
-  --set opensandbox-server.server.gateway.host=opensandbox.example.com \
+  --set "opensandbox-server.server.gateway.host=${GATEWAY_HOST}" \
   --set opensandbox-server.server.gateway.gatewayRouteMode=header \
   --set opensandbox-server.server.gateway.secureAccess.activeKey="$KEYID" \
   --set "opensandbox-server.server.gateway.secureAccess.keys[0].key_id=$KEYID" \
@@ -237,6 +260,12 @@ kubectl -n "$NS_CP" exec deploy/opensandbox-server -- sh -c \
   "cd /app && python -c \"from opensandbox_server.config import load_config as L; c=L('/etc/opensandbox/config.toml'); print('egress.mode=', c.egress.mode); print('create_timeout=', c.kubernetes.sandbox_create_timeout_seconds)\""
 
 echo
+if [ -n "${EXPOSE_HOST:-}" ]; then
+  echo "The server announces ${GATEWAY_HOST}. Serve it from this host with:"
+  echo "  kubectl -n $NS_CP port-forward --address ${EXPOSE_HOST} svc/opensandbox-server ${SERVER_FORWARD_PORT}:80"
+  echo "  kubectl -n $NS_CP port-forward --address ${EXPOSE_HOST} svc/opensandbox-ingress-gateway ${GATEWAY_FORWARD_PORT}:80"
+  echo "  then point the proof at: DF_SANDBOX_ENDPOINT=${EXPOSE_HOST}:${SERVER_FORWARD_PORT}"
+fi
 echo "READY. Next:"
 echo "  kubectl -n $NS_CP port-forward svc/opensandbox-server $FORWARD_PORT:80"
 echo "  python scripts/k8s-vault-proof/vault-proof.py --port $FORWARD_PORT"

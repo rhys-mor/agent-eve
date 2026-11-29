@@ -645,7 +645,14 @@ lifecycle server issues. It is **not** a static bearer credential - a path reque
 with or without an `x-sandbox-gateway-key` header, and the SDK signs nothing client-side. Do **not** wire the
 `secure_access` value as a connection header: that would both fail to authenticate and transmit the
 verification key itself. The value is read only so the view's credential redaction can cover it.
-Authenticated gateway reach (a server-issued signed route token) is tracked under #794 R4b-ii.
+**Reaching it from the host is provisioned now, not deferred.** The gateway is a `ClusterIP` and the server
+announces a host that does not resolve, so no client is ever sent through it. `DF_SANDBOX_EXPOSE=<a
+non-loopback address of this host>` makes the server announce `<address>:30081`, and the setup prints the two
+`port-forward --address` commands that serve it; `scripts/verify-sandbox-view-gateway.ts` then proves the
+announcement, the secured endpoint, observation through it, and the refusal of a tampered or missing token.
+A `NodePort` pair was tried first and does **not** work here - minikube's node IP sits inside Docker Desktop's
+VM and is unreachable from Windows - which is why the announced address is the host's own. See
+[ADR 0104](../adr/0104-the-local-remote-topology-announces-a-host-address.md).
 
 ### Cold start takes about twelve minutes
 
