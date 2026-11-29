@@ -90,22 +90,50 @@ function extractDocumentedVars(root: string = ROOT): Set<string> {
   return vars;
 }
 
-/** The vars the guard would report as missing, for whatever tree it is pointed at. */
-function missingFromEnvExample(root: string = ROOT): string[] {
+/**
+ * The vars the guard would report as missing, each with the source files that
+ * reference it, for whatever tree it is pointed at. The failure message uses this
+ * so a developer sees WHERE a missing var is read, not just its name.
+ */
+function missingEnvVarReferences(root: string = ROOT): Array<{ name: string; files: string[] }> {
   const documented = extractDocumentedVars(root);
-  return [...extractSourceEnvVars(root)]
-    .filter((v) => !WHITELIST.has(v) && !documented.has(v))
-    .sort();
+  const refs = new Map<string, Set<string>>();
+  for (const file of walk(root)) {
+    // skip this test file itself (it references env var names as strings)
+    if (file.endsWith("env-example-coverage.test.ts")) continue;
+    const text = readFileSync(file, "utf8");
+    const re = /(?:process\.)?env\.([A-Z][A-Z0-9_]*)/g;
+    const fileRefs = new Set<string>();
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(text))) fileRefs.add(m[1]);
+    for (const name of fileRefs) {
+      if (!refs.has(name)) refs.set(name, new Set());
+      refs.get(name)!.add(file);
+    }
+  }
+  return [...refs.entries()]
+    .filter(([name]) => !WHITELIST.has(name) && !documented.has(name))
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([name, files]) => ({ name, files: [...files].sort() }));
+}
+
+/** The var names the guard would report as missing, for whatever tree it is pointed at. */
+function missingFromEnvExample(root: string = ROOT): string[] {
+  return missingEnvVarReferences(root).map((m) => m.name);
 }
 
 describe("env.example coverage", () => {
   const sourceVars = extractSourceEnvVars();
 
   it("documents every user-settable env var referenced by source code", () => {
-    const missing = missingFromEnvExample();
+    const missing = missingEnvVarReferences();
+    const message = missing.length
+      ? `These source-referenced env vars are missing an active NAME= row in .env.example (add the line next to where it is read):\n` +
+        missing.map((m) => `  - ${m.name} (referenced in ${m.files.join(", ")})`).join("\n")
+      : "all source-referenced env vars are documented in .env.example";
     expect(
-      missing,
-      `These source-referenced env vars are missing from .env.example: ${missing.join(", ")}`,
+      missing.map((m) => m.name),
+      message,
     ).toEqual([]);
   });
 
@@ -143,6 +171,13 @@ describe("env.example coverage", () => {
     it("CONTROL: still reports a real source variable, so the skip cannot be widened to everything", () => {
       // Without this, adding every directory to SKIP_DIRS would pass the test above.
       expect(missingFromEnvExample(root)).toContain("UNDOCUMENTED_SETTING");
+    });
+
+    it("names the source file that references a missing var", () => {
+      const entry = missingEnvVarReferences(root).find((m) => m.name === "UNDOCUMENTED_SETTING");
+      expect(entry, "expected UNDOCUMENTED_SETTING to be reported as missing").toBeDefined();
+      const files = entry ? entry.files : [];
+      expect(files.some((f) => f.endsWith(join("src", "real.ts")))).toBe(true);
     });
   });
 
