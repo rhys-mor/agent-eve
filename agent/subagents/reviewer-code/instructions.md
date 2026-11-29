@@ -29,7 +29,7 @@ Read the revision for **correctness, consistency, maintainability and the user-f
   **empty**, error and success? Does a failure leave the user looking at a spinner forever or at nothing at all?
   Is a destructive action confirmed? Is an error message actionable rather than a stack trace?
 - **UI consistency with the design system** - design tokens and existing components used as their siblings use
-  them, an ad-hoc color or spacing where the system has a token, **accessib**ility basics (a control that is not a
+  them, an ad-hoc color or spacing where the system has a token, **Accessibility** basics (a control that is not a
   button, focus that is not visible, a label that does not name its input, contrast that fails), and layout that
   breaks at the widths the app already supports.
 

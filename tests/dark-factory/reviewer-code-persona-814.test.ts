@@ -37,7 +37,7 @@ describe("#814 the Code Reviewer persona declares the five fields", () => {
 
   it("names every lens it is responsible for", () => {
     const lens = section("the lens").toLowerCase();
-    for (const term of ["correctness", "consisten", "maintainab", "loading", "empty", "accessib", "design"]) {
+    for (const term of ["correctness", "consistency", "maintainability", "loading", "empty", "accessibility", "design"]) {
       expect(lens, `lens does not name ${term}`).toContain(term);
     }
   });
