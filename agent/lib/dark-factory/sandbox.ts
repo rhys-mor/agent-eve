@@ -138,26 +138,24 @@ export function createDryRunSandboxProvider(): SandboxProvider {
 }
 
 /**
- * #794 (R4b of #790) — the credential values a sandbox connection carries.
+ * #794 (R4b of #790) — the credential values the process KNOWS and must never serve.
  *
- * This is the SINGLE SOURCE the view's redaction AND the connection it builds both read from, so they
- * cannot drift. The ingress gateway's `[ingress.secure_access]` key travels in the connection's `headers`
- * (#794 R4b-ii); it is declared here — once — and both sides follow. A credential added to the connection
- * but not here would leak into the view's output, which epic #790's MUST 3 forbids.
+ * This is the SINGLE SOURCE the view's redaction reads from. Epic #790's MUST 3 is absolute: no credential
+ * value may appear in the viewer's URL, its output, or the run's ledger — so any value the process knows is
+ * removed from what it serves, whether or not it is transmitted.
+ *
+ * R4b-i part 2 correction (#794): the ingress gateway's `[ingress.secure_access]` value is an HMAC-SHA256
+ * SIGNING key the gateway verifies (`--secure-access-keys`), NOT a bearer token. Verified against the local
+ * cluster's gateway (`opensandbox-ingress-gateway`, uvicorn, `--provider-type=batchsandbox --mode=header`):
+ * a path request returns `404 Not Found` with or without a static `x-sandbox-gateway-key` header, and the SDK
+ * exposes no client-side signing. So this key must NEVER be sent as a connection header — doing so would both
+ * fail to authenticate AND transmit the verification key itself. It is listed here purely so the redactor
+ * covers it. Authenticated gateway reach needs the server-issued signed route token and is R4b-ii, not wired.
  */
 export function sandboxCredentialValues(
   env: Record<string, string | undefined>,
 ): string[] {
   const apiKey = (env.OPEN_SANDBOX_API_KEY ?? "").trim();
-  const headerValues = Object.values(sandboxConnectionHeaders(env));
-  return [apiKey, ...headerValues].filter((value) => value.length > 0);
-}
-
-/** Headers a sandbox connection must send — and that the redactor must treat as credentials. */
-export function sandboxConnectionHeaders(
-  env: Record<string, string | undefined>,
-): Record<string, string> {
-  // #794 R4b-ii (gateway reach): the `[ingress.secure_access]` key goes here. Until then, no headers.
   const ingressKey = (env.OPEN_SANDBOX_INGRESS_KEY ?? "").trim();
-  return ingressKey ? { "x-sandbox-gateway-key": ingressKey } : {};
+  return [apiKey, ingressKey].filter((value) => value.length > 0);
 }

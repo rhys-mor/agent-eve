@@ -32,7 +32,7 @@ import {
   type WorkspaceTools,
   combinedCommandOutput,
 } from "./developer-agent";
-import { SandboxRefusedError, type SandboxProvider, sandboxConnectionHeaders } from "./sandbox";
+import { SandboxRefusedError, type SandboxProvider } from "./sandbox";
 
 /**
  * #281 (R2) T4 — the live sandbox execution driver.
@@ -287,14 +287,15 @@ export function sandboxConnectionConfig(
   // through the API server costs a hop.
   const useServerProxy =
     (env.DF_SANDBOX_USE_SERVER_PROXY ?? "").trim().length > 0;
-  const headers = sandboxConnectionHeaders(env);
+  // #794 R4b-i part 2: the connection carries NO gateway header. The gateway's `[ingress.secure_access]`
+  // value is an HMAC signing key, not a bearer token (see sandboxCredentialValues in sandbox.ts), so it
+  // must never be transmitted here.
   return new ConnectionConfig({
     domain,
     protocol: protocol as "http" | "https",
     requestTimeoutSeconds,
     useServerProxy,
     ...(apiKey ? { apiKey } : {}),
-    ...(Object.keys(headers).length ? { headers } : {}),
   });
 }
 
