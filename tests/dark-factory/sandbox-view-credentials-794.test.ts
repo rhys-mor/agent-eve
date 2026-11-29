@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   credentialValues,
   openSandboxView,
@@ -6,6 +6,10 @@ import {
   type SandboxManagerLike,
   type SandboxViewClient,
 } from "../../agent/lib/dark-factory/sandbox-view";
+import {
+  sandboxConnectionHeaders,
+  sandboxCredentialValues,
+} from "../../agent/lib/dark-factory/sandbox";
 
 /**
  * #794 R4b (#790) - the credential boundary on the view's own output.
@@ -125,5 +129,37 @@ describe("#794 R4b - the redactor itself", () => {
     expect(credentialValues({ OPEN_SANDBOX_API_KEY: KEY })).toEqual([KEY]);
     expect(credentialValues({})).toEqual([]);
     expect(credentialValues({ OPEN_SANDBOX_API_KEY: "   " })).toEqual([]);
+  });
+});
+
+describe("#794 R4b - the credential boundary tracks the connection the view actually builds", () => {
+  it("collects every credential the connection carries, including a header credential", () => {
+    const values = sandboxCredentialValues({
+      OPEN_SANDBOX_API_KEY: KEY,
+      OPEN_SANDBOX_INGRESS_KEY: "gw-live-KEY-0099",
+    });
+    expect(values).toContain(KEY);
+    // The ingress gateway's `[ingress.secure_access]` key travels in the connection's `headers` (#794 R4b-ii);
+    // the boundary must cover it the moment the connection does.
+    expect(values).toContain("gw-live-KEY-0099");
+  });
+
+  it("CONTROL: with no gateway key configured, the header credential set is empty", () => {
+    expect(sandboxConnectionHeaders({})).toEqual({});
+  });
+
+  it("removes a header credential from the error the view serves, not just the api key", async () => {
+    const view = await openSandboxView({
+      runId: "run-2",
+      env: { OPEN_SANDBOX_API_KEY: KEY, OPEN_SANDBOX_INGRESS_KEY: "gw-live-KEY-0099" },
+      manager: managerThatThrows(`unauthorized: gateway key gw-live-KEY-0099 rejected`),
+      connect: connectThatThrows("never reached"),
+      provider: declaring("127.0.0.1:18082"),
+    } as never);
+
+    expect(view.ok).toBe(false);
+    if (view.ok) return;
+    expect(view.message).not.toContain("gw-live-KEY-0099");
+    expect(view.message).toContain("[redacted]");
   });
 });
