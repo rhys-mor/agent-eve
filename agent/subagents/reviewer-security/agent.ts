@@ -5,7 +5,10 @@ import { buildGovernedDynamicModel } from "../../lib/dark-factory/governed-model
 import { createCostGate } from "../../lib/dark-factory/cost-gate";
 
 const CONTEXT_WINDOW_TOKENS = 1_048_576;
-const MODEL_ID = process.env.MODEL_NAME || DEFAULT_MODEL_ID;
+// The model this role runs on, by operator choice. Chosen for a review lens that has to reason about
+// consequences rather than pattern-match a diff; it is a moving alias upstream, which is the operator's
+// call and is why its price is set by `DF_MODEL_PRICE_*` rather than by a static table entry (ADR 0027).
+const MODEL_ID = process.env.MODEL_NAME || "~deepseek/deepseek-pro-latest";
 
 /**
  * Built on FIRST USE, not at import (#373). The OpenRouter key comes from `.env`, which the runner loads in
