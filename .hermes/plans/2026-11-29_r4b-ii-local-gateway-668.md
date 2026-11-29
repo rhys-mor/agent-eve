@@ -70,6 +70,22 @@ the gateway authenticates) without any cloud infrastructure. Consequence: the ex
 (`DF_SANDBOX_EXPOSE=nodeport`), local-only, and never a default - a NodePort is a real network exposure and
 must not appear unless the operator asks for it.
 
+## Task 0 findings (settled)
+
+1. **The TS core passes no `--set`.** `sandbox-provisioning.ts:317-330` runs `helm upgrade --install opensandbox
+   <chart> -n <NS_CP> --create-namespace <ctx>` and nothing else, so every value comes from the umbrella chart's
+   committed `values.yaml` - which ships `ingress-gateway.enabled: false` and inherits the server's
+   `gateway.enabled: false`. The live gateway exists only because `bootstrap.sh` sets those values by hand. So
+   the opt-in `--set` pairs belong in the TS core's argv (Task 1).
+2. **`host:port` is a legal endpoint host - no forced `:80`, no tunnel.** The data plane is built as
+   `` `${protocol}://${endpoint.endpoint}` `` (SDK `index.js:1037`, `:1185`) and `endpoint.endpoint` comes from
+   `GET /sandboxes/{sandboxId}/endpoints/{port}` as a host-plus-path string. A NodePort address therefore needs
+   neither a host file entry nor `minikube tunnel`.
+3. **The view's file and command traffic does traverse the gateway.** With `use_server_proxy=false` (the
+   default) the server returns the GATEWAY endpoint and `createDataPlaneHeaders` attaches the endpoint's
+   headers - the OSEP-0011 signed route token - to every data-plane request. "Observation through the gateway"
+   is therefore literal, and the GATEWAY must be reachable, not only the server.
+
 ## Tasks
 
 Each task is RED -> GREEN, with the repo's local lint gate before any push.
@@ -146,9 +162,8 @@ signed route token, deferred to R4b-ii" note at :640-648), `docs/adr/0104-*.md`,
 
 ## Risks and open questions
 
-- **Endpoint port.** If the server returns a bare host and the SDK assumes port 80, a NodePort cannot be used
-  directly and the reachable address needs a host entry or `minikube tunnel` (both heavier). Task 0 decides
-  this before any code.
+- **Endpoint port - RESOLVED by Task 0.** The SDK composes `protocol://<endpoint.endpoint>` and the endpoint
+  is a host-plus-path string, so a `host:port` `gateway.host` works. No host entry and no `minikube tunnel`.
 - **Two pods from old ReplicaSets.** `opensandbox-ingress-gateway` has 2 Running pods from earlier revisions
   plus 1 stale Pending; a rollout may not be clean until they are reaped. Not a blocker for the proof.
 - **`minikube ip` is not stable.** The proof pins the value at run time; docs must say so.
