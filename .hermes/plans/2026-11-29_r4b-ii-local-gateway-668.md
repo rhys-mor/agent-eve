@@ -52,11 +52,11 @@ TypeScript + the `@alibaba-group/opensandbox` SDK; minikube + the vendored `open
 
 ## Release split
 
-| Release               | Deliverable                                                                                                                                                                               | Branch                          | ADRs  |
-|-----------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------|-------|
-| **R1** (this PR)      | Local topology is genuinely remote: server **and** gateway exposed as NodePorts; server announces the host-reachable gateway address. Harness runs green against a non-loopback endpoint. | `feat/r4b-ii-local-gateway-668` | 0104  |
-| **R2**                | Prove observation **through the gateway** (not the server proxy) + the negative: bad/absent route token refused; MUST 3 (no credential in URL/output/ledger).                             | same branch                     | 0104  |
-| **R3** (out of scope) | The out-of-band executor half of #668 (label -> PR uncapped, stuck-`running` recovery).                                                                                                   | `feat/668-out-of-band-runner`   | later |
+| Release               | Deliverable                                                                                                                                                                                                                            | Branch                          | ADRs  |
+|-----------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------|-------|
+| **R1** (this PR)      | Local topology is genuinely remote: server **and** gateway exposed as NodePorts via `bootstrap.sh` (the TS-core gap is #825); server announces the host-reachable gateway address. Harness runs green against a non-loopback endpoint. | `feat/r4b-ii-local-gateway-668` | 0104  |
+| **R2**                | Prove observation **through the gateway** (not the server proxy) + the negative: bad/absent route token refused; MUST 3 (no credential in URL/output/ledger).                                                                          | same branch                     | 0104  |
+| **R3** (out of scope) | The out-of-band executor half of #668 (label -> PR uncapped, stuck-`running` recovery).                                                                                                                                                | `feat/668-out-of-band-runner`   | later |
 
 R1 and R2 stay on one branch because R2's proof is only meaningful once R1's topology exists.
 
@@ -108,19 +108,25 @@ Each task is RED -> GREEN, with the repo's local lint gate before any push.
 
 **Objective:** A host can reach both the server and the gateway at a routable address.
 
-**Files:**
-- Modify: `agent/lib/dark-factory/sandbox-provisioning.ts` (the helm argv)
-- Modify: `scripts/k8s-vault-proof/bootstrap.sh:197-215`
-- Modify: `package.json` (a `df:sandbox-expose` helper, mirroring `df:sandbox-forward`)
-- Test: `tests/dark-factory/sandbox-provisioning-expose.test.ts`
+**Re-scoped by the Task 0 finding.** `provisionSandbox` (`agent/lib/dark-factory/sandbox-provisioning.ts`)
+cannot produce a gateway at all - it passes no `--set` and no values file, and the umbrella chart ships the
+gateway disabled (`ingress-gateway.enabled: false`). Bringing the TS core to parity is its own work, tracked as
+**#825**, and is OUT OF SCOPE here. This task therefore changes only `scripts/k8s-vault-proof/bootstrap.sh`,
+the path that actually builds the vault-capable local cluster.
 
-**Step 1: RED** - a test asserting the built helm argv carries `ingress-gateway.gateway.service.type=NodePort`
-and `opensandbox-server.server.gateway.host=<ip>:<port>` **only** when `DF_SANDBOX_EXPOSE=nodeport`, and
-carries neither by default.
+**Files:**
+- Modify: `scripts/k8s-vault-proof/bootstrap.sh:197-215`
+- Test: `tests/dark-factory/sandbox-expose-gateway-668.test.ts`
+
+**Step 1: RED** - a STATIC guard (a cluster cannot live in CI - the same reason
+`sandbox-setup-single-owner.test.ts` gives, pinning the CAUSE the same way) asserting the script reads
+`DF_SANDBOX_EXPOSE` and, when it is `nodeport`, sets `ingress-gateway.gateway.service.type=NodePort`,
+`opensandbox-server.server.service.type=NodePort`, and `opensandbox-server.server.gateway.host` to the
+host-reachable gateway address; plus a CONTROL that NO `NodePort` appears when the flag is absent.
 
 **Step 2:** run it; expect FAIL (the flag is not read yet).
 
-**Step 3: GREEN** - read `DF_SANDBOX_EXPOSE`, add the four `--set` pairs when it is `nodeport`.
+**Step 3: GREEN** - read the flag and append the `--set` pairs only when it is `nodeport`.
 
 **Step 4:** run the test; expect PASS; run the full suite.
 
@@ -168,6 +174,11 @@ signed route token, deferred to R4b-ii" note at :640-648), `docs/adr/0104-*.md`,
   plus 1 stale Pending; a rollout may not be clean until they are reaped. Not a blocker for the proof.
 - **`minikube ip` is not stable.** The proof pins the value at run time; docs must say so.
 - **Local-only.** Nothing here changes the deployed path; #668's executor half is R3 and stays open.
+
+## Follow-ups
+
+- **#825** - the TS provisioning core cannot produce the gateway (no `--set` or values file).
+  Out of scope here; recorded so the gap is not lost.
 
 ## ADRs
 
