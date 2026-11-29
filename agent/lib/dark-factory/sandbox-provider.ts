@@ -121,6 +121,8 @@ export function createSandboxProvider(
         DF_SANDBOX_EGRESS_GIT_HOST: process.env.DF_SANDBOX_EGRESS_GIT_HOST,
         DF_SANDBOX_WORKSPACE: process.env.DF_SANDBOX_WORKSPACE,
         DF_SANDBOX_VAULT_ENABLED: process.env.DF_SANDBOX_VAULT_ENABLED,
+        // #823: opt-in — create sandboxes with `secureAccess: true` (gateway-mode secured endpoints).
+        DF_SANDBOX_SECURE_ACCESS: process.env.DF_SANDBOX_SECURE_ACCESS,
         // #793: passed through so the driver's observation declaration answers for the environment the
         // resolver was given, not for whatever `process.env` happens to hold.
         DF_SANDBOX_ENDPOINT: env.DF_SANDBOX_ENDPOINT ?? process.env.DF_SANDBOX_ENDPOINT,
