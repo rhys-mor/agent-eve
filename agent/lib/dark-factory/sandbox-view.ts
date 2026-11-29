@@ -19,7 +19,7 @@
  * either. The view is served by the app the operator already has open.
  */
 
-import type { SandboxObservation } from "./sandbox";
+import { type SandboxObservation, sandboxCredentialValues } from "./sandbox";
 
 /** One entry in the workspace, as the sandbox's own directory listing reports it. */
 export interface WorkspaceEntry {
@@ -271,13 +271,15 @@ export function isViewableSandboxAddress(
  * its TEXT - a failed auth that echoes the request is the classic case - and this module serves error text to
  * the operator. So the values it KNOWS are removed from everything it serves, rather than trusted not to appear.
  *
+ * The values come from `sandboxCredentialValues` in `./sandbox` - the SAME single source the connection the view
+ * builds reads from. The boundary and the connection cannot disagree: when the gateway reach (#794 R4b-ii) adds a
+ * credential to the connection's `headers`, it is added in that one place and the redaction follows.
+ *
  * Only configured, known values are removed: a general "looks like a secret" filter would be a guess, and this
  * is not the place for one.
  */
 export function credentialValues(env: Record<string, string | undefined>): string[] {
-  return [env.OPEN_SANDBOX_API_KEY]
-    .map((value) => (value ?? "").trim())
-    .filter((value) => value.length > 0);
+  return sandboxCredentialValues(env);
 }
 
 /** Remove every configured credential value from a message the view is about to serve. */

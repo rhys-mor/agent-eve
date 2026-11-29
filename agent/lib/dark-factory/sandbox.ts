@@ -136,3 +136,28 @@ export function createDryRunSandboxProvider(): SandboxProvider {
     }),
   };
 }
+
+/**
+ * #794 (R4b of #790) — the credential values a sandbox connection carries.
+ *
+ * This is the SINGLE SOURCE the view's redaction AND the connection it builds both read from, so they
+ * cannot drift. The ingress gateway's `[ingress.secure_access]` key travels in the connection's `headers`
+ * (#794 R4b-ii); it is declared here — once — and both sides follow. A credential added to the connection
+ * but not here would leak into the view's output, which epic #790's MUST 3 forbids.
+ */
+export function sandboxCredentialValues(
+  env: Record<string, string | undefined>,
+): string[] {
+  const apiKey = (env.OPEN_SANDBOX_API_KEY ?? "").trim();
+  const headerValues = Object.values(sandboxConnectionHeaders(env));
+  return [apiKey, ...headerValues].filter((value) => value.length > 0);
+}
+
+/** Headers a sandbox connection must send — and that the redactor must treat as credentials. */
+export function sandboxConnectionHeaders(
+  env: Record<string, string | undefined>,
+): Record<string, string> {
+  // #794 R4b-ii (gateway reach): the `[ingress.secure_access]` key goes here. Until then, no headers.
+  const ingressKey = (env.OPEN_SANDBOX_INGRESS_KEY ?? "").trim();
+  return ingressKey ? { "x-sandbox-gateway-key": ingressKey } : {};
+}
