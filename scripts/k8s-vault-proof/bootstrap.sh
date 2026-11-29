@@ -25,9 +25,10 @@
 #   MINIKUBE/HELM  explicit binaries; PATH is tried first, this is the fallback
 #   NS_CP/NS_SB    control-plane and sandbox namespaces
 #   FORWARD_PORT   the port the vault proof uses
-#   DF_SANDBOX_EXPOSE  set to "nodeport" to publish the server and the gateway on the node IP
-#                      (#668 R4b-ii). Off by default: a published port is a real network
-#                      exposure, so it is asked for by name and never inherited.
+#   DF_SANDBOX_EXPOSE  a NON-LOOPBACK address of THIS host (e.g. 192.168.0.131) to announce as the
+#                      sandbox gateway's address (#668 R4b-ii). Reach it by binding the port-forwards
+#                      to it - the commands are printed at the end. Off by default: the chart's
+#                      unresolvable host is kept and nothing widens.
 #
 # This is operator-run dev tooling; it is not part of the CI trust boundary. Windows only:
 # helm/kubectl/minikube are native Windows binaries and do NOT translate MSYS paths, so every
@@ -198,27 +199,22 @@ CONFIG_TOML="$(cygpath -m "$CONFIG_FILE" 2>/dev/null || echo "$CONFIG_FILE")"
 kubectl -n "$NS_CP" delete configmap opensandbox-server-config --ignore-not-found
 echo "config for helm: $CONFIG_TOML"
 
-# --- 4b. OPT-IN host exposure (#668 R4b-ii) --------------------------------
-# The gateway is a ClusterIP and the server announces a host that does not resolve, so nothing
-# off-cluster can reach a sandbox through it. DF_SANDBOX_EXPOSE=nodeport publishes BOTH services on
-# the node IP and points the announced gateway address at the published port - which is what makes an
-# off-host observation provable at all. Off by default: a published port is a real network exposure
-# and must be asked for by name, never inherited from an unset variable.
+# --- 4b. OPT-IN reachable address (#668 R4b-ii) -----------------------------
+# The gateway is a ClusterIP and the server announces a host that does not resolve, so no client is ever
+# sent through the gateway and its authentication is never exercised. DF_SANDBOX_EXPOSE=<a non-loopback
+# address of THIS host> makes the server announce that address, so a host-side port-forward bound to it
+# serves the sandbox data plane end to end. Off by default.
+#
+# A NodePort pair was the FIRST attempt and cannot work here: minikube's node IP lives inside Docker
+# Desktop's VM, `curl` to it times out, and minikube's own `service --url` answers on 127.0.0.1 - the very
+# loopback the proof exists to avoid. Hence an address this host owns, served by a forward.
 GATEWAY_HOST="${GATEWAY_HOST:-opensandbox.example.com}"
-EXPOSE_ARGS=()
-if [ "$(printf '%s' "${DF_SANDBOX_EXPOSE:-}" | tr '[:upper:]' '[:lower:]')" = "nodeport" ]; then
-  # minikube's node IP is the address a host on this machine can reach (the default local cluster).
-  NODE_IP="$(minikube ip)"
-  SERVER_NODEPORT="${SERVER_NODEPORT:-30080}"
-  GATEWAY_NODEPORT="${GATEWAY_NODEPORT:-30081}"
-  GATEWAY_HOST="${NODE_IP}:${GATEWAY_NODEPORT}"
-  EXPOSE_ARGS+=(
-    --set opensandbox-server.server.service.type=NodePort
-    --set "opensandbox-server.server.service.nodePort=${SERVER_NODEPORT}"
-    --set ingress-gateway.gateway.service.type=NodePort
-    --set "ingress-gateway.gateway.service.nodePort=${GATEWAY_NODEPORT}"
-  )
-  echo "exposure requested: server ${NODE_IP}:${SERVER_NODEPORT}, gateway ${GATEWAY_HOST}"
+EXPOSE_HOST="${DF_SANDBOX_EXPOSE:-}"
+if [ -n "$EXPOSE_HOST" ]; then
+  SERVER_FORWARD_PORT="${SERVER_FORWARD_PORT:-30080}"
+  GATEWAY_FORWARD_PORT="${GATEWAY_FORWARD_PORT:-30081}"
+  GATEWAY_HOST="${EXPOSE_HOST}:${GATEWAY_FORWARD_PORT}"
+  echo "reach requested: announce ${GATEWAY_HOST} (server forward port ${SERVER_FORWARD_PORT})"
 fi
 
 cd "$CHART_DIR"
@@ -238,8 +234,7 @@ cd "$CHART_DIR"
   --set opensandbox-server.server.env[0].name=OPENSANDBOX_INSECURE_SERVER \
   --set opensandbox-server.server.env[0].value=YES \
   --set opensandbox-server.server.env[1].name=OPENSANDBOX_CONFIG \
-  --set opensandbox-server.server.env[1].value=/etc/opensandbox/config.toml \
-  "${EXPOSE_ARGS[@]+"${EXPOSE_ARGS[@]}"}"
+  --set opensandbox-server.server.env[1].value=/etc/opensandbox/config.toml
 
 # --- 5. CRDs the base chart omits (the controller crashloops without them) -
 # These are the committed CRDs under vendor/opensandbox-crds. The path stays REPO_NATIVE-
@@ -265,9 +260,11 @@ kubectl -n "$NS_CP" exec deploy/opensandbox-server -- sh -c \
   "cd /app && python -c \"from opensandbox_server.config import load_config as L; c=L('/etc/opensandbox/config.toml'); print('egress.mode=', c.egress.mode); print('create_timeout=', c.kubernetes.sandbox_create_timeout_seconds)\""
 
 echo
-if [ "${#EXPOSE_ARGS[@]}" -gt 0 ]; then
-  echo "Published on the node IP: server ${NODE_IP}:${SERVER_NODEPORT}, gateway ${GATEWAY_HOST}"
-  echo "  point the reach proof at it: DF_SANDBOX_ENDPOINT=${NODE_IP}:${SERVER_NODEPORT}"
+if [ -n "${EXPOSE_HOST:-}" ]; then
+  echo "The server announces ${GATEWAY_HOST}. Serve it from this host with:"
+  echo "  kubectl -n $NS_CP port-forward --address ${EXPOSE_HOST} svc/opensandbox-server ${SERVER_FORWARD_PORT}:80"
+  echo "  kubectl -n $NS_CP port-forward --address ${EXPOSE_HOST} svc/opensandbox-ingress-gateway ${GATEWAY_FORWARD_PORT}:80"
+  echo "  then point the proof at: DF_SANDBOX_ENDPOINT=${EXPOSE_HOST}:${SERVER_FORWARD_PORT}"
 fi
 echo "READY. Next:"
 echo "  kubectl -n $NS_CP port-forward svc/opensandbox-server $FORWARD_PORT:80"

@@ -52,11 +52,11 @@ TypeScript + the `@alibaba-group/opensandbox` SDK; minikube + the vendored `open
 
 ## Release split
 
-| Release               | Deliverable                                                                                                                                                                                                                            | Branch                          | ADRs  |
-|-----------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------|-------|
-| **R1** (this PR)      | Local topology is genuinely remote: server **and** gateway exposed as NodePorts via `bootstrap.sh` (the TS-core gap is #825); server announces the host-reachable gateway address. Harness runs green against a non-loopback endpoint. | `feat/r4b-ii-local-gateway-668` | 0104  |
-| **R2**                | Prove observation **through the gateway** (not the server proxy) + the negative: bad/absent route token refused; MUST 3 (no credential in URL/output/ledger).                                                                          | same branch                     | 0104  |
-| **R3** (out of scope) | The out-of-band executor half of #668 (label -> PR uncapped, stuck-`running` recovery).                                                                                                                                                | `feat/668-out-of-band-runner`   | later |
+| Release               | Deliverable                                                                                                                                                                                                                   | Branch                          | ADRs  |
+|-----------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------|-------|
+| **R1** (this PR)      | Local topology is reachable: the server ANNOUNCES a host address this machine can serve (opt-in `DF_SANDBOX_EXPOSE`), served by a bound port-forward; the TS-core gap is #825. Harness green against a non-loopback endpoint. | `feat/r4b-ii-local-gateway-668` | 0104  |
+| **R2**                | Prove observation **through the gateway** (not the server proxy) + the negative: bad/absent route token refused; MUST 3 (no credential in URL/output/ledger).                                                                 | same branch                     | 0104  |
+| **R3** (out of scope) | The out-of-band executor half of #668 (label -> PR uncapped, stuck-`running` recovery).                                                                                                                                       | `feat/668-out-of-band-runner`   | later |
 
 R1 and R2 stay on one branch because R2's proof is only meaningful once R1's topology exists.
 
@@ -104,32 +104,41 @@ Each task is RED -> GREEN, with the repo's local lint gate before any push.
 
 **Expected:** three one-line answers appended to this plan before Task 1 starts.
 
-### Task 1: Expose the gateway and the server as NodePorts (opt-in)
+### Task 1: Announce an address this host can reach (opt-in)
 
-**Objective:** A host can reach both the server and the gateway at a routable address.
+**Objective:** A client is sent to an address the operator can actually serve, instead of one that does not
+resolve - so the gateway is exercised at all.
 
-**Re-scoped by the Task 0 finding.** `provisionSandbox` (`agent/lib/dark-factory/sandbox-provisioning.ts`)
-cannot produce a gateway at all - it passes no `--set` and no values file, and the umbrella chart ships the
-gateway disabled (`ingress-gateway.enabled: false`). Bringing the TS core to parity is its own work, tracked as
-**#825**, and is OUT OF SCOPE here. This task therefore changes only `scripts/k8s-vault-proof/bootstrap.sh`,
-the path that actually builds the vault-capable local cluster.
+**Re-scoped twice, both times on evidence.**
+
+1. `provisionSandbox` (`agent/lib/dark-factory/sandbox-provisioning.ts`) cannot produce a gateway at all - it
+   passes no `--set` and no values file, and the umbrella chart ships the gateway disabled. Bringing the TS
+   core to parity is its own work, tracked as **#825**, and is OUT OF SCOPE here; this task changes only
+   `scripts/k8s-vault-proof/bootstrap.sh`, the path that actually builds this cluster.
+2. The FIRST mechanism - publishing both services as a `NodePort` pair - was implemented and then **rejected
+   by measurement**: minikube's node IP (`192.168.49.2`) sits inside Docker Desktop's VM, `curl` to it times
+   out, and `minikube service --url` answers on `127.0.0.1` - the very loopback this proof exists to avoid.
+   The mechanism is therefore an ANNOUNCED address this host owns, served by a `port-forward --address` bound
+   to it, which is the form `docs/pages/dark-factory-local-runs.md:354` already documents. Measured after the
+   correction: `HTTP 200` at `http://192.168.0.131:30080/health`, and `HTTP 400` (an unauthenticated refusal)
+   at `http://192.168.0.131:30081/`.
 
 **Files:**
+
 - Modify: `scripts/k8s-vault-proof/bootstrap.sh:197-215`
 - Test: `tests/dark-factory/sandbox-expose-gateway-668.test.ts`
 
 **Step 1: RED** - a STATIC guard (a cluster cannot live in CI - the same reason
-`sandbox-setup-single-owner.test.ts` gives, pinning the CAUSE the same way) asserting the script reads
-`DF_SANDBOX_EXPOSE` and, when it is `nodeport`, sets `ingress-gateway.gateway.service.type=NodePort`,
-`opensandbox-server.server.service.type=NodePort`, and `opensandbox-server.server.gateway.host` to the
-host-reachable gateway address; plus a CONTROL that NO `NodePort` appears when the flag is absent.
+`sandbox-setup-single-owner.test.ts` gives, pinning the CAUSE the same way) asserting the script derives the
+announced host from `DF_SANDBOX_EXPOSE`, hands it to Helm at the call site, keeps the chart's host as the
+default, prints the forwards that serve it, and - as a CONTROL - passes NO `service.type=NodePort` or
+`service.nodePort` to Helm, so the rejected mechanism cannot creep back.
 
-**Step 2:** run it; expect FAIL (the flag is not read yet).
+**Step 2:** run it; expect FAIL (the script still publishes NodePorts).
 
-**Step 3: GREEN** - read the flag and append the `--set` pairs only when it is `nodeport`.
+**Step 3: GREEN** - derive the address from the flag and stop publishing service ports.
 
 **Step 4:** run the test; expect PASS; run the full suite.
-
 ### Task 2: Prove observation through the gateway
 
 **Objective:** The view reads a secured sandbox at a non-loopback address, through the gateway.
