@@ -25,6 +25,9 @@
 #   MINIKUBE/HELM  explicit binaries; PATH is tried first, this is the fallback
 #   NS_CP/NS_SB    control-plane and sandbox namespaces
 #   FORWARD_PORT   the port the vault proof uses
+#   DF_SANDBOX_EXPOSE  set to "nodeport" to publish the server and the gateway on the node IP
+#                      (#668 R4b-ii). Off by default: a published port is a real network
+#                      exposure, so it is asked for by name and never inherited.
 #
 # This is operator-run dev tooling; it is not part of the CI trust boundary. Windows only:
 # helm/kubectl/minikube are native Windows binaries and do NOT translate MSYS paths, so every
@@ -194,12 +197,36 @@ CONFIG_TOML="$(cygpath -m "$CONFIG_FILE" 2>/dev/null || echo "$CONFIG_FILE")"
 # than no detector, so it is gone.)
 kubectl -n "$NS_CP" delete configmap opensandbox-server-config --ignore-not-found
 echo "config for helm: $CONFIG_TOML"
+
+# --- 4b. OPT-IN host exposure (#668 R4b-ii) --------------------------------
+# The gateway is a ClusterIP and the server announces a host that does not resolve, so nothing
+# off-cluster can reach a sandbox through it. DF_SANDBOX_EXPOSE=nodeport publishes BOTH services on
+# the node IP and points the announced gateway address at the published port - which is what makes an
+# off-host observation provable at all. Off by default: a published port is a real network exposure
+# and must be asked for by name, never inherited from an unset variable.
+GATEWAY_HOST="${GATEWAY_HOST:-opensandbox.example.com}"
+EXPOSE_ARGS=()
+if [ "$(printf '%s' "${DF_SANDBOX_EXPOSE:-}" | tr '[:upper:]' '[:lower:]')" = "nodeport" ]; then
+  # minikube's node IP is the address a host on this machine can reach (the default local cluster).
+  NODE_IP="$(minikube ip)"
+  SERVER_NODEPORT="${SERVER_NODEPORT:-30080}"
+  GATEWAY_NODEPORT="${GATEWAY_NODEPORT:-30081}"
+  GATEWAY_HOST="${NODE_IP}:${GATEWAY_NODEPORT}"
+  EXPOSE_ARGS+=(
+    --set opensandbox-server.server.service.type=NodePort
+    --set "opensandbox-server.server.service.nodePort=${SERVER_NODEPORT}"
+    --set ingress-gateway.gateway.service.type=NodePort
+    --set "ingress-gateway.gateway.service.nodePort=${GATEWAY_NODEPORT}"
+  )
+  echo "exposure requested: server ${NODE_IP}:${SERVER_NODEPORT}, gateway ${GATEWAY_HOST}"
+fi
+
 cd "$CHART_DIR"
 "$HELM" dependency build
 "$HELM" upgrade --install opensandbox . -n "$NS_CP" --create-namespace \
   "${CONTEXT_ARGS[@]}" \
   --set opensandbox-server.server.gateway.enabled=true \
-  --set opensandbox-server.server.gateway.host=opensandbox.example.com \
+  --set "opensandbox-server.server.gateway.host=${GATEWAY_HOST}" \
   --set opensandbox-server.server.gateway.gatewayRouteMode=header \
   --set opensandbox-server.server.gateway.secureAccess.activeKey="$KEYID" \
   --set "opensandbox-server.server.gateway.secureAccess.keys[0].key_id=$KEYID" \
@@ -211,7 +238,8 @@ cd "$CHART_DIR"
   --set opensandbox-server.server.env[0].name=OPENSANDBOX_INSECURE_SERVER \
   --set opensandbox-server.server.env[0].value=YES \
   --set opensandbox-server.server.env[1].name=OPENSANDBOX_CONFIG \
-  --set opensandbox-server.server.env[1].value=/etc/opensandbox/config.toml
+  --set opensandbox-server.server.env[1].value=/etc/opensandbox/config.toml \
+  "${EXPOSE_ARGS[@]+"${EXPOSE_ARGS[@]}"}"
 
 # --- 5. CRDs the base chart omits (the controller crashloops without them) -
 # These are the committed CRDs under vendor/opensandbox-crds. The path stays REPO_NATIVE-
@@ -237,6 +265,10 @@ kubectl -n "$NS_CP" exec deploy/opensandbox-server -- sh -c \
   "cd /app && python -c \"from opensandbox_server.config import load_config as L; c=L('/etc/opensandbox/config.toml'); print('egress.mode=', c.egress.mode); print('create_timeout=', c.kubernetes.sandbox_create_timeout_seconds)\""
 
 echo
+if [ "${#EXPOSE_ARGS[@]}" -gt 0 ]; then
+  echo "Published on the node IP: server ${NODE_IP}:${SERVER_NODEPORT}, gateway ${GATEWAY_HOST}"
+  echo "  point the reach proof at it: DF_SANDBOX_ENDPOINT=${NODE_IP}:${SERVER_NODEPORT}"
+fi
 echo "READY. Next:"
 echo "  kubectl -n $NS_CP port-forward svc/opensandbox-server $FORWARD_PORT:80"
 echo "  python scripts/k8s-vault-proof/vault-proof.py --port $FORWARD_PORT"
