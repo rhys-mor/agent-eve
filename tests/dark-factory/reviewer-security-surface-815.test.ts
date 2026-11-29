@@ -49,14 +49,14 @@ describe("#815 the reporting tool renders end to end", () => {
   it("returns the rendered finding", async () => {
     const tool = (await import("../../agent/subagents/reviewer-security/tools/report_finding")).default;
     const result = (await executeOf(tool)({
-      finding: "an unvalidated redirect",
+      finding: "an unsafe redirect",
       severity: "advisory",
       cause: "the target is taken from the request",
       owner: "agent",
       location: "src/router.js:19",
     } as never)) as { reported: boolean; finding: string };
     expect(result.reported).toBe(true);
-    expect(result.finding).toContain("unvalidated redirect");
+    expect(result.finding).toContain("unsafe redirect");
     expect(result.finding).toContain("src/router.js:19");
   });
 });

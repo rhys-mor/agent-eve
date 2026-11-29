@@ -36,8 +36,8 @@ describe("#815 the Security Guard persona declares the five fields", () => {
 
   it("names the security categories the lens is responsible for", () => {
     const lens = section("the lens").toLowerCase();
-    // "authoriz" rather than the abbreviation, so the persona is free to use the full word.
-    for (const term of ["credential", "injection", "authoriz", "tenancy", "deserializ", "tls", "supply"]) {
+    // The FULL words, so the assertion is exactly as strict as the persona: neither is abbreviated there.
+    for (const term of ["credential", "injection", "authorization", "tenancy", "deserialization", "tls", "supply"]) {
       expect(lens, `lens does not name ${term}`).toContain(term);
     }
   });

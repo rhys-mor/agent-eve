@@ -75,7 +75,7 @@ describe("#815 a finding never discloses the credential it found", () => {
   it("leaves a finding with no credential in it untouched", () => {
     const rendered = renderFinding(
       {
-        finding: "unvalidated redirect",
+        finding: "an unsafe redirect",
         severity: "advisory",
         cause: "the next parameter is used without an allow-list",
         owner: "agent",
@@ -83,7 +83,7 @@ describe("#815 a finding never discloses the credential it found", () => {
       },
       { OPEN_SANDBOX_API_KEY: SECRET },
     );
-    expect(rendered).toContain("unvalidated redirect");
+    expect(rendered).toContain("unsafe redirect");
     expect(rendered).not.toContain("[redacted]");
   });
 
