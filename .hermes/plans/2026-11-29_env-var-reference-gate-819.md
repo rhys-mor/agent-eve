@@ -3,13 +3,18 @@
 **Issue:** https://github.com/ricardoblackskye/agent-eve/issues/819
 **Branch:** `chore/env-var-reference-gate` (off `origin/main` @ `ea49dbb`)
 
-## Problem
-`tests/env-example-coverage.test.ts` is a build gate: every `process.env.X` (or injected
-`env.X`) read in application source must have an active `NAME=` row in `.env.example`, or the
-suite goes RED. #818 tripped it — `OPEN_SANDBOX_INGRESS_KEY` was read in source but
-undocumented, so the full suite failed after the change. The rule was only implicit in the
-Dark Factory testing skill, had no contributor note in the repo, and the failure message only
-named the var + `.env.example` (not where it is read).
+## Why we are doing this
+
+#818 tripped `tests/env-example-coverage.test.ts`: `OPEN_SANDBOX_INGRESS_KEY` was read in source
+but had no active row in `.env.example`, so the full suite went RED after the change landed. The
+rule behind that gate was only implicit — buried in the Dark Factory testing skill, with no
+contributor note in the repo, and a failure message that named the var + `.env.example` but not
+where it is read.
+
+The cost of that gap is a red CI run the author has to reverse-engineer. This change makes the
+rule discoverable where contributors actually look (`.env.example` itself and the testing skill)
+and makes the failure message name the exact source file, so the next person gets a local,
+obvious fix instead of a mystery.
 
 ## Scope (3 steps)
 1. **Record the rule in the `agent-eve-dark-factory-testing` skill** (Hermes profile — not the repo).
