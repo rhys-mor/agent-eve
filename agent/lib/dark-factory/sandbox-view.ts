@@ -263,6 +263,34 @@ export function isViewableSandboxAddress(
   return allowedHosts.includes(hostOf(address).toLowerCase());
 }
 
+/**
+ * #794 (R4b of #790) - the credential VALUES this view must never serve.
+ *
+ * The client authenticates to the sandbox server with a token (`OPEN_SANDBOX_API_KEY`), and behind that server
+ * sits the ingress gateway's own `[ingress.secure_access]` key. An error from that path can carry the token in
+ * its TEXT - a failed auth that echoes the request is the classic case - and this module serves error text to
+ * the operator. So the values it KNOWS are removed from everything it serves, rather than trusted not to appear.
+ *
+ * Only configured, known values are removed: a general "looks like a secret" filter would be a guess, and this
+ * is not the place for one.
+ */
+export function credentialValues(env: Record<string, string | undefined>): string[] {
+  return [env.OPEN_SANDBOX_API_KEY]
+    .map((value) => (value ?? "").trim())
+    .filter((value) => value.length > 0);
+}
+
+/** Remove every configured credential value from a message the view is about to serve. */
+export function redactCredentials(text: string, values: readonly string[]): string {
+  // Blank entries are dropped HERE as well as at the source: an empty value matches everywhere, so
+  // `split("")` would insert the marker between every character and mangle the whole message.
+  // `split`/`join` rather than a regex: a credential is opaque text and must not be read as a pattern.
+  return values
+    .map((value) => value.trim())
+    .filter((value) => value.length > 0)
+    .reduce((redacted, value) => redacted.split(value).join("[redacted]"), text);
+}
+
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -308,6 +336,10 @@ export async function openSandboxView(
   options: OpenSandboxViewOptions,
 ): Promise<SandboxViewOpenResult> {
   const env = options.env ?? process.env;
+  // #794 R4b: every message this function serves passes through here. Error text is where a token escapes -
+  // a failed auth that echoes the request is the classic case - and the operator reads these messages.
+  const secrets = credentialValues(env);
+  const serve = (message: string): string => redactCredentials(message, secrets);
 
   // #793 (R3 of #790): the address is the PROVIDER's to declare. Asking it - rather than reading
   // `DF_SANDBOX_ENDPOINT` here - is what lets a second provider be observed without the caller changing
@@ -325,7 +357,7 @@ export async function openSandboxView(
     return {
       ok: false,
       reason: "not-observable",
-      message: `This run's sandbox provider could not be resolved: ${messageOf(error)}`,
+      message: serve(`This run's sandbox provider could not be resolved: ${messageOf(error)}`),
     };
   }
 
@@ -342,7 +374,7 @@ export async function openSandboxView(
     return {
       ok: false,
       reason: "not-observable",
-      message: `This run's sandbox cannot be observed: ${observation.reason}.`,
+      message: serve(`This run's sandbox cannot be observed: ${observation.reason}.`),
     };
   }
 
@@ -355,9 +387,10 @@ export async function openSandboxView(
     return {
       ok: false,
       reason: "not-local",
-      message:
+      message: serve(
         `This run's sandbox is reached at ${address}, which is not this machine. ` +
-        `Reaching it from here is an explicit act: name that host in DF_SANDBOX_VIEW_ALLOWED_HOSTS.`,
+          `Reaching it from here is an explicit act: name that host in DF_SANDBOX_VIEW_ALLOWED_HOSTS.`,
+      ),
     };
   }
 
@@ -380,7 +413,7 @@ export async function openSandboxView(
     return {
       ok: false,
       reason: "unreachable",
-      message: `The sandbox server at ${address} did not answer: ${messageOf(error)}`,
+      message: serve(`The sandbox server at ${address} did not answer: ${messageOf(error)}`),
     };
   }
 
@@ -409,7 +442,7 @@ export async function openSandboxView(
     return {
       ok: false,
       reason: "unreachable",
-      message: `The sandbox ${sandboxId} did not answer: ${messageOf(error)}`,
+      message: serve(`The sandbox ${sandboxId} did not answer: ${messageOf(error)}`),
     };
   }
 }
