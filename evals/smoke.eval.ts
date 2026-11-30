@@ -8,6 +8,8 @@ export default defineEval({
   description: "Basic smoke test: agent boots and responds to a greeting.",
   async test(t) {
     await t.send("Hello! What can you help me with?");
+    // Eve's own assertion is the gate - it has the real subject (#840)
+    t.succeeded();
     const failure = describeRunFailure(t);
     t.check(
       failure.ok,
