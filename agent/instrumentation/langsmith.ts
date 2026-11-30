@@ -33,7 +33,24 @@ const configured = (process.env.LANGSMITH_API_KEY ?? "").trim().length > 0;
 async function langsmithDestination() {
   const { LangSmithOTLPTraceExporter } = await import("langsmith/experimental/otel/exporter");
   const exporter = new LangSmithOTLPTraceExporter() as unknown as SpanExporter;
-  return otelIntegration({ traceExporter: exporter });
+  // MEASURED, not assumed (#835): with only `traceExporter` set, the llm spans arrived in LangSmith carrying
+  // the prompt AND the completion - inputs and outputs both present, on the model-call spans specifically. Eve
+  // documents metadata without content "by default", and its declaration explains why that default does not
+  // reach here: `recordInputs`/`recordOutputs` are deprecated because "content is captured upstream and redacted
+  // by destination policies". The destination policy is therefore the control that counts, and a run's content
+  // is an operator's private repository.
+  return otelIntegration({
+    traceExporter: exporter,
+    // MEASURED, not assumed (#835): with ONLY `traceExporter` set, the llm spans arrived in LangSmith carrying
+    // the prompt and the completion - inputs AND outputs present on the model-call spans, while every workflow
+    // span stayed empty. A run's content is an operator's private repository, so it must not leave.
+    //
+    // `exportPolicy` is not available on a custom `otelIntegration` (tsc rejects it - it belongs to the managed
+    // destinations), which leaves this pair: deprecated in the declaration in favour of that policy, but the
+    // documented control on this surface, and the one the trace is used to verify.
+    recordInputs: false,
+    recordOutputs: false,
+  });
 }
 
 export default configured ? await langsmithDestination() : disableInstrumentation();
