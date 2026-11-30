@@ -98,7 +98,7 @@ describe("#814 a finding never discloses a credential it happened to read", () =
   it("replaces a configured credential value with a marker, naming only the location", () => {
     const rendered = renderFinding(
       {
-        finding: "the provider is constructed inline",
+        finding: `the provider is constructed inline with the token ${SECRET}`,
         severity: "advisory",
         cause: "the value is written at the call site rather than read from configuration",
         owner: "agent",
@@ -108,7 +108,23 @@ describe("#814 a finding never discloses a credential it happened to read", () =
     );
     expect(rendered).toContain("src/client.js:12");
     expect(rendered).not.toContain(SECRET);
+    expect(rendered).toContain("[redacted]");
   });
+  it("redacts nothing when no credential is configured (an empty value would match everywhere)", () => {
+    const rendered = renderFinding(
+      {
+        finding: "the empty state is unreachable",
+        severity: "advisory",
+        cause: "the branch returns early before the list can be empty",
+        owner: "agent",
+        location: "src/App.jsx:88",
+      },
+      {},
+    );
+    expect(rendered).toContain("the empty state is unreachable");
+    expect(rendered).not.toContain("[redacted]");
+  });
+
 });
 
 describe("#814 the role cannot mutate the revision it reads", () => {
