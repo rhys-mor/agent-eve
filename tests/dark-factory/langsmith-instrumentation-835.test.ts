@@ -12,7 +12,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isOtelIntegration } from "eve/instrumentation/otel";
 
-import { isContentAttribute, stripSpanContent } from "../../agent/instrumentation/span-content";
+import { isContentAttribute, stripSpanContent } from "../../agent/lib/instrumentation/span-content";
 
 /** Load the destination with LANGSMITH_API_KEY set exactly as given (undefined = absent). */
 async function load(key: string | undefined): Promise<unknown> {

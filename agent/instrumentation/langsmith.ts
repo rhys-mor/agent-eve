@@ -17,7 +17,7 @@
  */
 import { disableInstrumentation } from "eve/instrumentation";
 import { otelIntegration, type SpanExporter } from "eve/instrumentation/otel";
-import { isContentAttribute, stripSpanContent } from "./span-content";
+import { stripSpanContent } from "../lib/instrumentation/span-content";
 
 const configured = (process.env.LANGSMITH_API_KEY ?? "").trim().length > 0;
 
