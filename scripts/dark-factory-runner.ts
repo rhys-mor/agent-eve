@@ -673,7 +673,14 @@ async function main(): Promise<void> {
             inputTokens: Math.ceil(prompt.length / 4),
             outputTokens: 8_000,
             run: async () => {
-              const stream = streamText({ model, prompt });
+              const stream = streamText({
+                model,
+                prompt,
+                // #835: which agent produced this call, and no content. `functionId` is the AI SDK's own
+                // grouping key - LangSmith reads it as the span's function, so the Architect and the Developer
+                // are separable in a trace. The content flags stop recording the prompt and completion at source.
+                telemetry: { functionId: "developer", recordInputs: false, recordOutputs: false },
+              });
               let output = "";
               for await (const chunk of stream.textStream) output += chunk;
               return output;
@@ -903,7 +910,14 @@ async function main(): Promise<void> {
             : {}),
           run: async () => {
             const streamStartedAt = Date.now();
-            const stream = streamText({ model, prompt });
+            const stream = streamText({
+                model,
+                prompt,
+                // #835: which agent produced this call, and no content. `functionId` is the AI SDK's own
+                // grouping key - LangSmith reads it as the span's function, so the Architect and the Developer
+                // are separable in a trace. The content flags stop recording the prompt and completion at source.
+                telemetry: { functionId: "architect", recordInputs: false, recordOutputs: false },
+              });
             let output = "";
             if (planAttempt !== undefined) {
               process.stdout.write(`
