@@ -48,6 +48,7 @@
     "eve": "^0.44.0",
     "google-auth-library": "^11.1.0",
     "jose": "^6.2.12",
+    "langsmith": "^0.14.0",
     "mermaid": "^11.17.2",
     "next": "16.4.6",
     "node-fetch": "^3.3.2",
