@@ -11,6 +11,14 @@
  * - Dependency injection: CommandRunner interface for testability
  * - Command whitelist: only allow npx commands (tsc, cspell, vitest, gitleaks)
  *
+ * ROLE CLASS - DETERMINISTIC, WITH NO LLM PERSONA (#632, #628):
+ * This role makes no model call and so has no persona prose to own. It is deliberately NOT part of the
+ * instructions.md convention the LLM-backed roles follow: its behaviour is deterministic configuration -
+ * timeoutMs, maxOutputLines, smokeTestTimeoutMultiplier, the check list, and the refusal guard from #560 -
+ * and that determinism is the point. A validation gate reports pass or fail, never an opinion.
+ * Do NOT add a persona to this role. It would change what a validated story means, so it needs an ADR first,
+ * the same bar ADR 0049 set for the Architect's prompt being a contract.
+ *
  * REQUIRED DEPENDENCIES:
  * - `tsc` (TypeScript compiler, via npx) for static analysis
  * - `cspell` (spell checker, via npx) for documentation quality
