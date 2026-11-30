@@ -44,11 +44,18 @@ export async function runGovernedLlmCall<T>(
   });
 
   if (!decision.admitted || !decision.reservationId) {
-    return {
-      ok: false,
-      reason: decision.reason ?? "budget_unavailable",
-      error: decision.error,
-    };
+    // When the governor refuses the call we now throw a structured error
+    // instead of returning a silent `{ ok: false }` result. This preserves the
+    // refusal reason (e.g. “budget_unavailable”) and propagates it up the call
+    // stack so production‑evals can surface the underlying cause instead of
+    // appearing as an empty reply.
+    const reason = decision.reason ?? "budget_unavailable";
+    const err = new Error(`MODEL_SELECTION_FAILED: ${reason}`);
+    // Attach additional context for downstream consumers that may inspect it.
+    (err as any).code = "MODEL_SELECTION_FAILED";
+    (err as any).reason = reason;
+    (err as any).governorError = decision.error;
+    throw err;
   }
 
   const reservationId = decision.reservationId;
