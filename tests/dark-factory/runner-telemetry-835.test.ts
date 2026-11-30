@@ -35,3 +35,29 @@ describe("#835 the runner traces only when it is configured to", () => {
     expect(telemetryConfigured({ LANGSMITH_API_KEY: "lsv2_pt_" + "0".repeat(24) })).toBe(true);
   });
 });
+
+describe("#835 the configured path registers exactly once, with the content policy", () => {
+  it("hands the AI SDK a destination when a key is present", async () => {
+    const register = vi.fn();
+    const seen: unknown[] = [];
+    vi.doMock("ai", () => ({ registerTelemetry: register }));
+    vi.doMock("langsmith/experimental/vercel", () => ({
+      LangSmithTelemetry: (config: unknown) => {
+        seen.push(config);
+        return { config };
+      },
+    }));
+    vi.resetModules();
+    const mod = await import("../../agent/lib/instrumentation/runner-telemetry");
+    const enabled = mod.bootstrapRunnerTelemetry({ LANGSMITH_API_KEY: "lsv2_pt_" + "0".repeat(24) });
+
+    expect(enabled).toBe(true);
+    expect(register).toHaveBeenCalledTimes(1);
+    // the policy travels with the registration, so an empty transform is what the destination receives
+    const config = seen[0] as Record<string, (...args: unknown[]) => unknown>;
+    expect(config.processChildLLMRunInputs({ any: "content" })).toEqual({});
+    expect(config.processChildLLMRunOutputs({ any: "content" })).toEqual({});
+    vi.doUnmock("ai");
+    vi.doUnmock("langsmith/experimental/vercel");
+  });
+});
