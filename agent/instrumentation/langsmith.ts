@@ -17,6 +17,7 @@
  */
 import { disableInstrumentation } from "eve/instrumentation";
 import { otelIntegration, type SpanExporter } from "eve/instrumentation/otel";
+import { isContentAttribute, stripSpanContent } from "./span-content";
 
 const configured = (process.env.LANGSMITH_API_KEY ?? "").trim().length > 0;
 
@@ -32,7 +33,11 @@ const configured = (process.env.LANGSMITH_API_KEY ?? "").trim().length > 0;
  */
 async function langsmithDestination() {
   const { LangSmithOTLPTraceExporter } = await import("langsmith/experimental/otel/exporter");
-  const exporter = new LangSmithOTLPTraceExporter() as unknown as SpanExporter;
+  // The exporter runs this on every span before sending. Measured reason above: the content attributes were
+  // arriving in LangSmith, and no Eve-side flag stops it on this surface.
+  const exporter = new LangSmithOTLPTraceExporter({
+    transformExportedSpan: (span) => stripSpanContent(span),
+  }) as unknown as SpanExporter;
   // MEASURED, not assumed (#835): with only `traceExporter` set, the llm spans arrived in LangSmith carrying
   // the prompt AND the completion - inputs and outputs both present, on the model-call spans specifically. Eve
   // documents metadata without content "by default", and its declaration explains why that default does not
