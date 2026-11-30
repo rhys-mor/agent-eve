@@ -57,4 +57,22 @@ describe("#838 an eval reports why its run failed, not only that it did", () => 
     expect(described.message).toMatch(/reason/i);
     expect(described.message).toContain("cost gate refused");
   });
+
+  it("does not pass a run that parked waiting for a human (#840)", () => {
+    const described = describeRunFailure({
+      status: "waiting",
+      derived: {},
+      events: [],
+    });
+    expect(described.ok).toBe(false);
+  });
+
+  it("names a park as a park rather than an unattributed failure (#840)", () => {
+    const described = describeRunFailure({
+      status: "waiting",
+      derived: {},
+      events: [],
+    });
+    expect(described.message).toMatch(/park|waiting/i);
+  });
 });
