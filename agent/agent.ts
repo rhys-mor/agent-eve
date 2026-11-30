@@ -69,10 +69,12 @@ const gate = createOrchestratorGate({
 const definition =
   policy === null && gate === null
     ? defineAgent({
+  experimental: { instrumentationProviders: true },
         model: chatModel,
         modelContextWindowTokens: ORCHESTRATOR_CONTEXT_WINDOW_TOKENS,
       })
     : defineAgent({
+  experimental: { instrumentationProviders: true },
         model: buildDynamicOrchestratorModel({
           env: process.env,
           chatModel,

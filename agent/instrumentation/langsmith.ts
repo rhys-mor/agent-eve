@@ -1,0 +1,39 @@
+/**
+ * #835 - the LangSmith destination for this agent's traces.
+ *
+ * One file per destination: with `experimental.instrumentationProviders` on, eve requires this layout and
+ * rejects a single `agent/instrumentation.ts`. `otelIntegration` hands the exporter to eve, which wraps it in
+ * its own batching processor - so this is the whole declaration, and the edge cases (flush, shutdown) stay the
+ * framework's.
+ *
+ * WHAT IS SENT. eve records metadata WITHOUT model or tool inputs and outputs, and both content categories are
+ * opt-in, so a trace carries timing, token counts and structure rather than prompts and completions. That
+ * matters here more than usual: a run's inputs are an operator's source, their issue bodies, and values the
+ * reviewers read. The exporter is not asked to record content, and the day someone wants it, the reason to say
+ * no should be a decision rather than a default.
+ *
+ * FAIL-OPEN. With no `LANGSMITH_API_KEY` this declares NOTHING, so tracing is off and a run behaves exactly as
+ * it does today. A tracing misconfiguration must not be a run failure - the factory's job is to ship the story.
+ */
+import { disableInstrumentation } from "eve/instrumentation";
+import { otelIntegration, type SpanExporter } from "eve/instrumentation/otel";
+
+const configured = (process.env.LANGSMITH_API_KEY ?? "").trim().length > 0;
+
+/**
+ * Imported LAZILY, and that is the fail-open property rather than a style choice: the exporter pulls in
+ * `@opentelemetry/exporter-trace-otlp-proto`, an unmet peer of langsmith, so a STATIC import makes the whole
+ * module fail to load in any environment that has no key - which is every environment that is not deliberately
+ * tracing. The failing test for this file's own fail-open case is what caught it.
+ *
+ * The cast is the duplicate-OpenTelemetry-versions case rather than a behavioural workaround: the exporter
+ * extends OTLPTraceExporter from the SDK copy langsmith pins, so it does carry the teardown method at runtime,
+ * while eve's bundled types (a different copy of that SDK) do not declare it.
+ */
+async function langsmithDestination() {
+  const { LangSmithOTLPTraceExporter } = await import("langsmith/experimental/otel/exporter");
+  const exporter = new LangSmithOTLPTraceExporter() as unknown as SpanExporter;
+  return otelIntegration({ traceExporter: exporter });
+}
+
+export default configured ? await langsmithDestination() : disableInstrumentation();
