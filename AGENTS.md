@@ -56,13 +56,31 @@ Run the validation the task requests. When it does not establish the behavior yo
 
 <!-- BEGIN:nextjs-agent-rules -->
 
-# This is NOT the Next.js you know
+## This is NOT the Next.js you know
 
 This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+## Agent personas (#628)
+
+Every LLM-backed role keeps its persona prose in a markdown file the framework discovers, rather than inline in
+the class that drives it:
+
+| role | persona lives in |
+|:-----|:-----------------|
+| root chat agent | `agent/instructions.md` |
+| each declared subagent | `agent/subagents/<id>/instructions.md`, with `agent.ts` beside it |
+
+`agent/subagents/orchestrator/instructions.md` is the worked example. A persona edit is then a diff a reviewer
+can read on its own, and an eval can load the same file instead of guessing at phrasing.
+
+**The Tester is the deliberate exception.** `agent/lib/dark-factory/tester-agent.ts` is deterministic: it runs a
+list of validation checks through an injected command runner and reports pass or fail. It has no persona, by
+design - adding one would replace a gate that either passes or fails with one that opines. A future change must
+not add one without an ADR, and `tests/dark-factory/tester-no-persona-632.test.ts` holds both halves of that.
 
 ## Coverage (#391)
 
