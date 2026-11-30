@@ -118,6 +118,7 @@ import {
   PLAN_INVALID_QUESTION,
   TARGET_UNRESOLVED_QUESTION,
 } from "../agent/lib/dark-factory/plan-approval";
+import { bootstrapRunnerTelemetry } from "../agent/lib/instrumentation/runner-telemetry";
 import {
   MAX_PLAN_REVISIONS_ENV,
   classifyPlanResponse,
@@ -186,6 +187,12 @@ import { pathsOutsideApprovedSet } from "../agent/lib/dark-factory/approved-targ
 // The .env bootstrap lives in runner-env.ts so it can be tested without running the pipeline.
 // It carries NO model default: agent/model-config.ts is the single source of truth (#400).
 initRunnerEnv();
+
+// #835: every model call this run makes should be visible. Registered immediately after the environment is
+// loaded and before any model call, and a no-op without a key - a tracing misconfiguration must not fail a
+// run. The AI SDK's global hook rather than eve's OTel seam, because a local run drives the model directly
+// and never reaches the harness that runs `agent/instrumentation/`.
+if (bootstrapRunnerTelemetry()) console.log('[dark-factory] LangSmith tracing enabled for this run');
 
 const line = (label: string, value: unknown) =>
   console.log(
@@ -666,7 +673,14 @@ async function main(): Promise<void> {
             inputTokens: Math.ceil(prompt.length / 4),
             outputTokens: 8_000,
             run: async () => {
-              const stream = streamText({ model, prompt });
+              const stream = streamText({
+                model,
+                prompt,
+                // #835: which agent produced this call, and no content. `functionId` is the AI SDK's own
+                // grouping key - LangSmith reads it as the span's function, so the Architect and the Developer
+                // are separable in a trace. The content flags stop recording the prompt and completion at source.
+                telemetry: { functionId: "developer", recordInputs: false, recordOutputs: false },
+              });
               let output = "";
               for await (const chunk of stream.textStream) output += chunk;
               return output;
@@ -896,7 +910,14 @@ async function main(): Promise<void> {
             : {}),
           run: async () => {
             const streamStartedAt = Date.now();
-            const stream = streamText({ model, prompt });
+            const stream = streamText({
+                model,
+                prompt,
+                // #835: which agent produced this call, and no content. `functionId` is the AI SDK's own
+                // grouping key - LangSmith reads it as the span's function, so the Architect and the Developer
+                // are separable in a trace. The content flags stop recording the prompt and completion at source.
+                telemetry: { functionId: "architect", recordInputs: false, recordOutputs: false },
+              });
             let output = "";
             if (planAttempt !== undefined) {
               process.stdout.write(`
