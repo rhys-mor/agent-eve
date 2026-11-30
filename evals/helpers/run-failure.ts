@@ -61,27 +61,22 @@ export function describeRunFailure(
   subject: RunFailureFacts,
 ): RunFailureDescription {
   const code = subject.derived?.failureCode;
-  // #840: mirror both conditions `succeeded()` asserts - not failed AND not parked. A park is its own
-  // outcome, named rather than merged into either a pass or an unattributed failure.
-  if (subject.status === "waiting" && code === undefined) {
+  // #840: report a failure this helper can EVIDENCE, and never judge an outcome it cannot see.
+  // The eval handle does not necessarily carry `status` (the interface's fields are optional, which is why
+  // tsc accepts it), and judging from an absent status failed a run that had completed. `t.succeeded()`
+  // remains the gate in the evals - it has the real subject - and this helper adds the explanation.
+  const parked = subject.status === "waiting" && code === undefined;
+  const failed = subject.status === "failed" || code !== undefined;
+  if (!parked && !failed)
+    return { ok: true, message: "no failure is evident in this run" };
+
+  if (parked) {
     return {
       ok: false,
       message:
         "the run parked waiting for a human decision, and this eval does not accept a park as a pass",
     };
   }
-
-  const failed = subject.status === "failed" || code !== undefined;
-  if (!failed) {
-    return subject.status === "completed"
-      ? { ok: true, message: "the run completed" }
-      : {
-          ok: false,
-          message:
-            "the run has no completed status (" + String(subject.status) + ")",
-        };
-  }
-
   const where = code === undefined ? "unknown code" : code;
   for (const event of subject.events ?? []) {
     const reason = refusalReasonFrom(event);

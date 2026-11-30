@@ -75,4 +75,10 @@ describe("#838 an eval reports why its run failed, not only that it did", () => 
     });
     expect(described.message).toMatch(/park|waiting/i);
   });
+
+  it("does not report a failure it cannot judge (#840)", () => {
+    // the eval handle may not carry a status at all; Eve's `succeeded()` is the gate, not this helper
+    const described = describeRunFailure({ derived: {}, events: [] });
+    expect(described.ok).toBe(true);
+  });
 });
